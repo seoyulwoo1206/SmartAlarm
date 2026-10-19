@@ -1,0 +1,253 @@
+package com.smartalarm.app.alarm
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.smartalarm.app.R
+import com.smartalarm.app.ui.AlarmActivity
+
+/**
+ * 알람이 울리는 동안 실행되는 포그라운드 서비스.
+ * 소리·진동을 내고, 잠금화면 위로 알람 화면(AlarmActivity)을 띄우는 알림을 올린다.
+ */
+class AlarmRingingService : Service() {
+    private var player: MediaPlayer? = null
+    private var vibrator: Vibrator? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val autoStop = Runnable {
+        Log.w(TAG, "${AUTO_STOP_MS / 60_000}분 동안 끄지 않아 자동으로 멈춤")
+        stopRinging()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> startRinging(intent.getLongExtra(EXTRA_ALARM_ID, -1L))
+            else -> stopRinging()
+        }
+        // 시스템이 서비스를 죽였다가 다시 살릴 때 알람이 엉뚱하게 다시 울리지 않도록.
+        return START_NOT_STICKY
+    }
+
+    private fun startRinging(alarmId: Long) {
+        // 이미 울리는 중이면 이전 소리를 정리하고 새 알람으로 바꾼다.
+        releaseSoundAndVibration()
+
+        RingingState.set(RingingAlarm(alarmId, System.currentTimeMillis()))
+        ensureChannel(this)
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            buildNotification(alarmId),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                0
+            },
+        )
+        acquireWakeLock()
+        startSound()
+        startVibration()
+        handler.removeCallbacks(autoStop)
+        handler.postDelayed(autoStop, AUTO_STOP_MS)
+        Log.i(TAG, "울림 시작: id=$alarmId")
+    }
+
+    private fun stopRinging() {
+        handler.removeCallbacks(autoStop)
+        releaseSoundAndVibration()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        RingingState.set(null)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        Log.i(TAG, "울림 종료")
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(autoStop)
+        releaseSoundAndVibration()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        RingingState.set(null)
+        super.onDestroy()
+    }
+
+    private fun startSound() {
+        ensureAudibleVolume()
+        val defaultUri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+        val fallbackUri = Uri.parse("android.resource://$packageName/${R.raw.alarm_fallback}")
+        // 기본 알람음을 못 읽으면(재부팅 직후 잠금 상태 등) 앱에 내장된 소리로 대신 울린다.
+        val p = defaultUri?.let { createPlayer(it) } ?: createPlayer(fallbackUri)
+        if (p == null) {
+            Log.e(TAG, "알람음을 재생할 수 없음 — 진동만 울림")
+            return
+        }
+        p.start()
+        player = p
+    }
+
+    private fun createPlayer(uri: Uri): MediaPlayer? {
+        val p = MediaPlayer()
+        return try {
+            p.setAudioAttributes(ALARM_AUDIO_ATTRIBUTES)
+            p.setDataSource(this, uri)
+            p.isLooping = true
+            p.prepare()
+            p
+        } catch (e: Exception) {
+            Log.w(TAG, "재생 준비 실패: $uri", e)
+            p.release()
+            null
+        }
+    }
+
+    /** 알람 볼륨이 0이면 알람이 무음으로 "울리는" 사고가 나므로 최소한의 볼륨을 보장한다. */
+    private fun ensureAudibleVolume() {
+        val audio = getSystemService(AudioManager::class.java)
+        val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        if (current == 0) {
+            val target = (audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) / 2).coerceAtLeast(1)
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+            Log.w(TAG, "알람 볼륨이 0이라 $target 으로 올림")
+        }
+    }
+
+    private fun startVibration() {
+        val v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(VibratorManager::class.java).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Vibrator::class.java)
+        }
+        if (!v.hasVibrator()) return
+        val effect = VibrationEffect.createWaveform(VIBRATION_PATTERN, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(effect, ALARM_AUDIO_ATTRIBUTES)
+        }
+        vibrator = v
+    }
+
+    private fun releaseSoundAndVibration() {
+        player?.let {
+            try {
+                it.stop()
+            } catch (_: IllegalStateException) {
+            }
+            it.release()
+        }
+        player = null
+        vibrator?.cancel()
+        vibrator = null
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SmartAlarm:ringing")
+            .apply { acquire(AUTO_STOP_MS + 60_000) }
+    }
+
+    private fun buildNotification(alarmId: Long): Notification {
+        val fullScreen = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, AlarmActivity::class.java)
+                .putExtra(EXTRA_ALARM_ID, alarmId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val dismiss = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, AlarmRingingService::class.java).setAction(ACTION_DISMISS),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_alarm)
+            .setContentTitle(getString(R.string.alarm_notification_title))
+            .setContentText(getString(R.string.alarm_notification_text))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setFullScreenIntent(fullScreen, true)
+            .setContentIntent(fullScreen)
+            .addAction(0, getString(R.string.dismiss), dismiss)
+            .build()
+    }
+
+    companion object {
+        private const val TAG = "AlarmRingingService"
+        private const val CHANNEL_ID = "alarm_ringing"
+        private const val NOTIFICATION_ID = 1001
+        private const val ACTION_START = "com.smartalarm.app.action.START_RINGING"
+        private const val ACTION_DISMISS = "com.smartalarm.app.action.DISMISS"
+        const val EXTRA_ALARM_ID = "alarm_id"
+
+        /** 아무도 끄지 않으면 이 시간 뒤 자동으로 멈춘다. */
+        private const val AUTO_STOP_MS = 10 * 60_000L
+
+        private val VIBRATION_PATTERN = longArrayOf(0, 800, 600)
+        private val ALARM_AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        fun start(context: Context, alarmId: Long) {
+            val intent = Intent(context, AlarmRingingService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_ALARM_ID, alarmId)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun dismiss(context: Context) {
+            context.startService(
+                Intent(context, AlarmRingingService::class.java).setAction(ACTION_DISMISS),
+            )
+        }
+
+        fun ensureChannel(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.alarm_channel_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                // 소리·진동은 서비스가 직접 내므로 알림 자체는 조용히.
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(channel)
+        }
+    }
+}

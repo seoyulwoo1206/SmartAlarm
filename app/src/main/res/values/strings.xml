@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">스마트 알람</string>
+
+    <string name="dismiss">끄기</string>
+
+    <string name="alarm_channel_name">알람 울림</string>
+    <string name="alarm_notification_title">알람</string>
+    <string name="alarm_notification_text">일어날 시간이에요</string>
+    <string name="alarm_screen_message">일어날 시간이에요</string>
 </resources>
