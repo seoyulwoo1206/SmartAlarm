@@ -1,0 +1,158 @@
+package com.smartalarm.app.ui
+
+import android.text.format.DateFormat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.smartalarm.app.R
+import com.smartalarm.app.alarm.RepeatDays
+import com.smartalarm.app.data.Alarm
+import java.time.DayOfWeek
+
+/** 알람 추가·수정 창. [onDelete]가 null이면 새 알람이라 삭제 버튼을 숨긴다. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AlarmEditDialog(
+    initial: Alarm,
+    onDismiss: () -> Unit,
+    onSave: (Alarm) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+    val timeState = rememberTimePickerState(initial.hour, initial.minute, is24Hour)
+    var days by remember { mutableIntStateOf(initial.repeatDays) }
+    var label by remember { mutableStateOf(initial.label) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.padding(16.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TimePicker(state = timeState)
+
+                Text(
+                    stringResource(R.string.repeat),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 8.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    DayOfWeek.entries.forEach { day ->
+                        DayToggle(
+                            text = AlarmFormat.dayShort(day),
+                            selected = RepeatDays.contains(days, day),
+                            onClick = { days = RepeatDays.toggle(days, day) },
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text(stringResource(R.string.label_hint)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onDelete != null) {
+                        TextButton(onClick = onDelete) {
+                            Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+                    Button(
+                        onClick = {
+                            onSave(
+                                initial.copy(
+                                    hour = timeState.hour,
+                                    minute = timeState.minute,
+                                    repeatDays = days,
+                                    label = label.trim(),
+                                    enabled = true,
+                                ),
+                            )
+                        },
+                    ) { Text(stringResource(R.string.save)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayToggle(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(if (selected) colors.primary else colors.surfaceVariant)
+            .clickable(role = Role.Checkbox, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                contentDescription = "${text}요일"
+            },
+    ) {
+        Text(text, color = if (selected) colors.onPrimary else colors.onSurfaceVariant)
+    }
+}

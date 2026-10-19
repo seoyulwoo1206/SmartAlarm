@@ -3,9 +3,19 @@
     <string name="app_name">스마트 알람</string>
 
     <string name="dismiss">끄기</string>
+    <string name="snooze_minutes">%1$d분 뒤 다시 알림</string>
 
     <string name="alarm_channel_name">알람 울림</string>
     <string name="alarm_notification_title">알람</string>
     <string name="alarm_notification_text">일어날 시간이에요</string>
     <string name="alarm_screen_message">일어날 시간이에요</string>
+
+    <string name="no_alarms">알람이 없어요.\n아래 + 버튼으로 추가하세요.</string>
+    <string name="add_alarm">알람 추가</string>
+    <string name="repeat">반복</string>
+    <string name="label_hint">이름 (선택)</string>
+    <string name="save">저장</string>
+    <string name="cancel">취소</string>
+    <string name="delete">삭제</string>
+    <string name="schedule_failed">알람을 예약하지 못했어요. 권한을 확인해 주세요.</string>
 </resources>

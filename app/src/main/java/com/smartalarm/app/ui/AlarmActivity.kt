@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -56,7 +57,11 @@ class AlarmActivity : ComponentActivity() {
                 if (ringing == null) finish()
             }
             MaterialTheme(colorScheme = darkColorScheme()) {
-                AlarmScreen(onDismiss = { AlarmRingingService.dismiss(this) })
+                AlarmScreen(
+                    label = ringing?.label.orEmpty(),
+                    onSnooze = { AlarmRingingService.snooze(this) },
+                    onDismiss = { AlarmRingingService.dismiss(this) },
+                )
             }
         }
     }
@@ -77,7 +82,7 @@ class AlarmActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AlarmScreen(onDismiss: () -> Unit) {
+private fun AlarmScreen(label: String, onSnooze: () -> Unit, onDismiss: () -> Unit) {
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -99,10 +104,23 @@ private fun AlarmScreen(onDismiss: () -> Unit) {
                 fontWeight = FontWeight.Light,
             )
             Text(
-                text = stringResource(R.string.alarm_screen_message),
+                text = label.ifBlank { stringResource(R.string.alarm_screen_message) },
                 style = MaterialTheme.typography.titleMedium,
             )
             Spacer(Modifier.height(64.dp))
+            // 잠결에 "끄기"를 잘못 누르지 않도록 다시 알림을 위, 끄기를 아래에 둔다.
+            OutlinedButton(
+                onClick = onSnooze,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+            ) {
+                Text(
+                    stringResource(R.string.snooze_minutes, AlarmRingingService.SNOOZE_MINUTES),
+                    fontSize = 20.sp,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onDismiss,
                 modifier = Modifier

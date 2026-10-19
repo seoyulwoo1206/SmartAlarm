@@ -27,20 +27,44 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.smartalarm.app.R
+import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.ui.AlarmActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * 알람이 울리는 동안 실행되는 포그라운드 서비스.
  * 소리·진동을 내고, 잠금화면 위로 알람 화면(AlarmActivity)을 띄우는 알림을 올린다.
  */
 class AlarmRingingService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var repository: AlarmRepository
+
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var volumeStep = 0
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable {
         Log.w(TAG, "${AUTO_STOP_MS / 60_000}분 동안 끄지 않아 자동으로 멈춤")
         stopRinging()
+    }
+    private val volumeRamp = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            volumeStep++
+            val volume = rampVolume(volumeStep)
+            p.setVolume(volume, volume)
+            if (volume < 1f) handler.postDelayed(this, RAMP_INTERVAL_MS)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        repository = AlarmRepository(this)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -48,6 +72,7 @@ class AlarmRingingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> startRinging(intent.getLongExtra(EXTRA_ALARM_ID, -1L))
+            ACTION_SNOOZE -> snooze()
             else -> stopRinging()
         }
         // 시스템이 서비스를 죽였다가 다시 살릴 때 알람이 엉뚱하게 다시 울리지 않도록.
@@ -63,7 +88,7 @@ class AlarmRingingService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification(alarmId),
+            buildNotification(alarmId, label = ""),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             } else {
@@ -76,6 +101,32 @@ class AlarmRingingService : Service() {
         handler.removeCallbacks(autoStop)
         handler.postDelayed(autoStop, AUTO_STOP_MS)
         Log.i(TAG, "울림 시작: id=$alarmId")
+
+        // 소리부터 낸 다음, 다음 회차 예약과 이름 표시를 처리한다.
+        scope.launch {
+            val alarm = repository.onFired(alarmId) ?: return@launch
+            val current = RingingState.current.value
+            if (current?.alarmId == alarmId && alarm.label.isNotBlank()) {
+                RingingState.set(current.copy(label = alarm.label))
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, buildNotification(alarmId, alarm.label))
+            }
+        }
+    }
+
+    private fun snooze() {
+        val ringing = RingingState.current.value
+        if (ringing == null) {
+            stopRinging()
+            return
+        }
+        // 소리는 바로 끄고, 저장이 끝난 뒤 서비스를 종료한다.
+        releaseSoundAndVibration()
+        scope.launch {
+            repository.snooze(ringing.alarmId, SNOOZE_MINUTES)
+            Log.i(TAG, "다시 알림: ${SNOOZE_MINUTES}분 뒤 id=${ringing.alarmId}")
+            stopRinging()
+        }
     }
 
     private fun stopRinging() {
@@ -94,6 +145,7 @@ class AlarmRingingService : Service() {
         releaseSoundAndVibration()
         wakeLock?.let { if (it.isHeld) it.release() }
         RingingState.set(null)
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -107,8 +159,14 @@ class AlarmRingingService : Service() {
             Log.e(TAG, "알람음을 재생할 수 없음 — 진동만 울림")
             return
         }
+        // 작게 시작해서 점점 커진다.
+        volumeStep = 0
+        val start = rampVolume(0)
+        p.setVolume(start, start)
         p.start()
         player = p
+        handler.removeCallbacks(volumeRamp)
+        handler.postDelayed(volumeRamp, RAMP_INTERVAL_MS)
     }
 
     private fun createPlayer(uri: Uri): MediaPlayer? {
@@ -156,6 +214,7 @@ class AlarmRingingService : Service() {
     }
 
     private fun releaseSoundAndVibration() {
+        handler.removeCallbacks(volumeRamp)
         player?.let {
             try {
                 it.stop()
@@ -175,7 +234,7 @@ class AlarmRingingService : Service() {
             .apply { acquire(AUTO_STOP_MS + 60_000) }
     }
 
-    private fun buildNotification(alarmId: Long): Notification {
+    private fun buildNotification(alarmId: Long, label: String): Notification {
         val fullScreen = PendingIntent.getActivity(
             this,
             0,
@@ -184,15 +243,9 @@ class AlarmRingingService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val dismiss = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, AlarmRingingService::class.java).setAction(ACTION_DISMISS),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_alarm)
-            .setContentTitle(getString(R.string.alarm_notification_title))
+            .setContentTitle(label.ifBlank { getString(R.string.alarm_notification_title) })
             .setContentText(getString(R.string.alarm_notification_text))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -200,9 +253,18 @@ class AlarmRingingService : Service() {
             .setOngoing(true)
             .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
-            .addAction(0, getString(R.string.dismiss), dismiss)
+            .addAction(0, getString(R.string.snooze_minutes, SNOOZE_MINUTES), serviceIntent(ACTION_SNOOZE, 2))
+            .addAction(0, getString(R.string.dismiss), serviceIntent(ACTION_DISMISS, 1))
             .build()
     }
+
+    private fun serviceIntent(action: String, requestCode: Int): PendingIntent =
+        PendingIntent.getService(
+            this,
+            requestCode,
+            Intent(this, AlarmRingingService::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     companion object {
         private const val TAG = "AlarmRingingService"
@@ -210,10 +272,21 @@ class AlarmRingingService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_START = "com.smartalarm.app.action.START_RINGING"
         private const val ACTION_DISMISS = "com.smartalarm.app.action.DISMISS"
+        private const val ACTION_SNOOZE = "com.smartalarm.app.action.SNOOZE"
         const val EXTRA_ALARM_ID = "alarm_id"
+
+        const val SNOOZE_MINUTES = 5
 
         /** 아무도 끄지 않으면 이 시간 뒤 자동으로 멈춘다. */
         private const val AUTO_STOP_MS = 10 * 60_000L
+
+        /** 점점 커지는 소리: 15%에서 시작해 약 40초 동안 최대까지. */
+        private const val RAMP_INTERVAL_MS = 2_000L
+        private const val RAMP_START = 0.15f
+        private const val RAMP_STEPS = 20
+
+        private fun rampVolume(step: Int): Float =
+            (RAMP_START + (1f - RAMP_START) * step / RAMP_STEPS).coerceAtMost(1f)
 
         private val VIBRATION_PATTERN = longArrayOf(0, 800, 600)
         private val ALARM_AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
@@ -231,6 +304,12 @@ class AlarmRingingService : Service() {
         fun dismiss(context: Context) {
             context.startService(
                 Intent(context, AlarmRingingService::class.java).setAction(ACTION_DISMISS),
+            )
+        }
+
+        fun snooze(context: Context) {
+            context.startService(
+                Intent(context, AlarmRingingService::class.java).setAction(ACTION_SNOOZE),
             )
         }
 
