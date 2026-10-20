@@ -16,6 +16,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -58,6 +59,7 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var editing by remember { mutableStateOf<Alarm?>(null) }
+    var planning by remember { mutableStateOf(false) }
     val scheduleFailed = stringResource(R.string.schedule_failed)
 
     // "다음 알람까지 남은 시간"을 1분마다 갱신.
@@ -104,6 +106,14 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
         ) {
             item { header() }
             item { NextAlarmSummary(list.orEmpty(), nowMillis) }
+            item {
+                OutlinedButton(
+                    onClick = { planning = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("🌙 수면 주기로 기상 시각 정하기")
+                }
+            }
             if (list != null && list.isEmpty()) {
                 item {
                     Text(
@@ -132,6 +142,17 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
             // 마지막 알람이 + 버튼에 가리지 않도록 여백.
             item { Box(Modifier.padding(bottom = 72.dp)) }
         }
+    }
+
+    if (planning) {
+        SleepPlannerDialog(
+            onPick = { hour, minute ->
+                planning = false
+                // 바로 저장하지 않고 편집 창을 열어 반복·이름을 확인한 뒤 저장하게 한다.
+                editing = Alarm(hour = hour, minute = minute)
+            },
+            onDismiss = { planning = false },
+        )
     }
 
     editing?.let { target ->
