@@ -1,5 +1,6 @@
 package com.smartalarm.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -21,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -33,13 +37,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
+import com.smartalarm.app.sleep.Calibration
 import com.smartalarm.app.ui.theme.AppColors
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private const val THRESHOLD_MIN = 0.15f
-private const val THRESHOLD_MAX = 0.6f
+private const val THRESHOLD_MIN = Calibration.MIN_THRESHOLD
+private const val THRESHOLD_MAX = Calibration.MAX_THRESHOLD
 
 /** 판단 기준과 알람 동작을 조절하는 화면. 바꾸면 바로 저장된다. */
 @Composable
@@ -50,6 +55,17 @@ fun SettingsScreen(onBack: () -> Unit) {
     val settings by settingsFlow.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     fun update(change: (AppSettings) -> AppSettings) = scope.launch { repo.update(change) }
+    var calibrating by remember { mutableStateOf(false) }
+
+    if (calibrating) {
+        CalibrationDialog(
+            onApply = { threshold ->
+                update { it.copy(spikeThreshold = threshold) }
+                calibrating = false
+            },
+            onDismiss = { calibrating = false },
+        )
+    }
 
     Scaffold { padding ->
         val s = settings ?: return@Scaffold
@@ -73,6 +89,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                         "다음 수면 측정부터 적용돼요.",
                 ) {
                     ThresholdSlider(s.spikeThreshold) { v -> update { it.copy(spikeThreshold = v) } }
+                    OutlinedButton(
+                        onClick = { calibrating = true },
+                        border = BorderStroke(1.dp, AppColors.accent),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.accent),
+                    ) { Text("룸메이트 진동으로 자동 맞추기 (1분)") }
                 }
             }
             item {

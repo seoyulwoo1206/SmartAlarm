@@ -1,7 +1,6 @@
 package com.smartalarm.app.sleep
 
 import kotlin.math.max
-import kotlin.math.sqrt
 
 // 안드로이드 API에 의존하지 않는 순수 Kotlin 로직. (나중에 iOS와 공유할 수 있게)
 
@@ -30,7 +29,7 @@ class EpochAccumulator(
     private val epochMillis: Long = EPOCH_MILLIS,
     val spikeThreshold: Float = DEFAULT_SPIKE_THRESHOLD,
 ) {
-    private var previous: FloatArray? = null
+    private val deltas = DeltaTracker()
     private var epochStart = -1L
     private var count = 0
     private var sum = 0.0
@@ -46,13 +45,8 @@ class EpochAccumulator(
             reset(floorToEpoch(timeMillis))
         }
 
-        val p = previous
-        previous = floatArrayOf(x, y, z)
-        if (p != null) {
-            val dx = x - p[0]
-            val dy = y - p[1]
-            val dz = z - p[2]
-            val delta = sqrt(dx * dx + dy * dy + dz * dz)
+        val delta = deltas.next(x, y, z)
+        if (delta != null) {
             count++
             sum += delta
             maxDelta = max(maxDelta, delta)
