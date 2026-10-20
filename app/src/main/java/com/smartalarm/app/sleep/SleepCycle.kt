@@ -1,5 +1,7 @@
 package com.smartalarm.app.sleep
 
+import com.smartalarm.app.alarm.RepeatDays
+import com.smartalarm.app.alarm.nextTriggerTime
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -11,6 +13,15 @@ data class WakeOption(
     val wakeAt: ZonedDateTime,
     val cycles: Int,
     /** 잠든 뒤부터 일어날 때까지(잠드는 시간 제외). */
+    val sleepMinutes: Int,
+) {
+    val isRecommended: Boolean get() = cycles == SleepCycle.RECOMMENDED_CYCLES
+}
+
+/** 추천 취침 시각 하나. */
+data class BedtimeOption(
+    val bedtime: ZonedDateTime,
+    val cycles: Int,
     val sleepMinutes: Int,
 ) {
     val isRecommended: Boolean get() = cycles == SleepCycle.RECOMMENDED_CYCLES
@@ -36,6 +47,25 @@ object SleepCycle {
             WakeOption(asleepAt.plusMinutes(sleepMinutes.toLong()), cycles, sleepMinutes)
         }
     }
+
+    /**
+     * 반대 방향: [wakeAt]에 일어나려면 언제 잠자리에 들어야 하는지.
+     * 일찍 자는 순(주기가 많은 순)으로 돌려준다.
+     */
+    fun bedtimeOptions(
+        wakeAt: ZonedDateTime,
+        fallAsleepMinutes: Int = FALL_ASLEEP_MINUTES,
+    ): List<BedtimeOption> {
+        val wake = wakeAt.truncatedTo(ChronoUnit.MINUTES)
+        return CYCLE_COUNTS.reversed().map { cycles ->
+            val sleepMinutes = cycles * CYCLE_MINUTES
+            BedtimeOption(wake.minusMinutes((sleepMinutes + fallAsleepMinutes).toLong()), cycles, sleepMinutes)
+        }
+    }
+
+    /** 고른 기상 시각(시:분)을 지금 이후 가장 가까운 그 시각으로 바꾼다. */
+    fun resolveWakeTime(time: LocalTime, now: ZonedDateTime): ZonedDateTime =
+        nextTriggerTime(time.hour, time.minute, RepeatDays.NONE, now)
 
     /**
      * 사용자가 고른 "잠자리에 드는 시각"(시:분)을 실제 날짜로 바꾼다.

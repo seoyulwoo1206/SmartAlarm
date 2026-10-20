@@ -44,6 +44,23 @@ class SleepCycleTest {
     }
 
     @Test
+    fun `7시에 일어나려면 - 일찍 자는 순서로 취침 시각`() {
+        val options = SleepCycle.bedtimeOptions(at(21, 7, 0))
+        assertEquals(
+            listOf(at(20, 21, 45), at(20, 23, 15), at(21, 0, 45), at(21, 2, 15)),
+            options.map { it.bedtime },
+        )
+        assertEquals(listOf(6, 5, 4, 3), options.map { it.cycles })
+        assertEquals(5, options.single { it.isRecommended }.cycles)
+    }
+
+    @Test
+    fun `기상 시각 - 오늘 이미 지났으면 내일`() {
+        assertEquals(at(21, 7, 0), SleepCycle.resolveWakeTime(LocalTime.of(7, 0), at(20, 22, 0)))
+        assertEquals(at(21, 7, 0), SleepCycle.resolveWakeTime(LocalTime.of(7, 0), at(21, 1, 0)))
+    }
+
+    @Test
     fun `잠자리 시각 - 아직 안 온 시각은 오늘`() {
         assertEquals(at(20, 23, 30), SleepCycle.resolveBedtime(LocalTime.of(23, 30), at(20, 21, 0)))
     }
