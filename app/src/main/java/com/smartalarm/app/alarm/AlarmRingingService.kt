@@ -28,6 +28,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.smartalarm.app.R
 import com.smartalarm.app.data.AlarmRepository
+import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.AlarmActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,19 +72,27 @@ class AlarmRingingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startRinging(intent.getLongExtra(EXTRA_ALARM_ID, -1L))
+            ACTION_START -> startRinging(
+                intent.getLongExtra(EXTRA_ALARM_ID, -1L),
+                intent.getLongExtra(EXTRA_TARGET_AT, System.currentTimeMillis()),
+            )
             ACTION_SNOOZE -> snooze()
+            // 사용자가 "끄기"를 누르면 일어난 것이므로 수면 측정도 끝낸다.
+            ACTION_DISMISS -> stopRinging(endSleepTracking = true)
             else -> stopRinging()
         }
         // 시스템이 서비스를 죽였다가 다시 살릴 때 알람이 엉뚱하게 다시 울리지 않도록.
         return START_NOT_STICKY
     }
 
-    private fun startRinging(alarmId: Long) {
+    private fun startRinging(alarmId: Long, targetAtMillis: Long) {
         // 이미 울리는 중이면 이전 소리를 정리하고 새 알람으로 바꾼다.
         releaseSoundAndVibration()
 
-        RingingState.set(RingingAlarm(alarmId, System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        // 스마트 알람이 일찍 깨운 경우 몇 분 일찍인지(반올림, 1분 미만은 정시로 본다).
+        val earlyMinutes = Math.round((targetAtMillis - now) / 60_000.0).toInt().coerceAtLeast(0)
+        RingingState.set(RingingAlarm(alarmId, now, earlyMinutes = earlyMinutes))
         ensureChannel(this)
         ServiceCompat.startForeground(
             this,
@@ -104,7 +113,7 @@ class AlarmRingingService : Service() {
 
         // 소리부터 낸 다음, 다음 회차 예약과 이름 표시를 처리한다.
         scope.launch {
-            val alarm = repository.onFired(alarmId) ?: return@launch
+            val alarm = repository.onFired(alarmId, targetAtMillis) ?: return@launch
             val current = RingingState.current.value
             if (current?.alarmId == alarmId && alarm.label.isNotBlank()) {
                 RingingState.set(current.copy(label = alarm.label))
@@ -129,12 +138,16 @@ class AlarmRingingService : Service() {
         }
     }
 
-    private fun stopRinging() {
+    private fun stopRinging(endSleepTracking: Boolean = false) {
         handler.removeCallbacks(autoStop)
         releaseSoundAndVibration()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
+        val wasRinging = RingingState.current.value != null
         RingingState.set(null)
+        if (endSleepTracking && wasRinging && SleepTrackingService.state.value != null) {
+            SleepTrackingService.stop(this)
+        }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
         Log.i(TAG, "울림 종료")
@@ -274,6 +287,7 @@ class AlarmRingingService : Service() {
         private const val ACTION_DISMISS = "com.smartalarm.app.action.DISMISS"
         private const val ACTION_SNOOZE = "com.smartalarm.app.action.SNOOZE"
         const val EXTRA_ALARM_ID = "alarm_id"
+        private const val EXTRA_TARGET_AT = "target_at"
 
         const val SNOOZE_MINUTES = 5
 
@@ -294,10 +308,11 @@ class AlarmRingingService : Service() {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        fun start(context: Context, alarmId: Long) {
+        fun start(context: Context, alarmId: Long, targetAtMillis: Long) {
             val intent = Intent(context, AlarmRingingService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_ALARM_ID, alarmId)
+                .putExtra(EXTRA_TARGET_AT, targetAtMillis)
             ContextCompat.startForegroundService(context, intent)
         }
 

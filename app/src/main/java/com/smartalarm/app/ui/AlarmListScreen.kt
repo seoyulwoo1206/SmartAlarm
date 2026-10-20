@@ -221,6 +221,7 @@ private fun AlarmRow(
                 )
                 val details = buildList {
                     add(AlarmFormat.repeat(alarm.repeatDays))
+                    if (alarm.smartWindowMinutes > 0) add("스마트 ${alarm.smartWindowMinutes}분")
                     if (alarm.label.isNotBlank()) add(alarm.label)
                     alarm.snoozedUntil?.takeIf { alarm.enabled && it > System.currentTimeMillis() }?.let {
                         val t = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())

@@ -23,9 +23,11 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.smartalarm.app.MainActivity
 import com.smartalarm.app.R
+import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
+import com.smartalarm.app.sleep.SmartWake
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +50,15 @@ class SleepTrackingService : Service(), SensorEventListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeLock = Mutex()
     private lateinit var repository: SleepRepository
+    private lateinit var alarms: AlarmRepository
     private lateinit var sensorManager: SensorManager
+
+    /** 스마트 알람 판단용 최근 30초 칸들의 뒤척임 수. */
+    private val recentSpikes = ArrayDeque<Int>()
+
+    /** 이미 일찍 깨운 기상 시각(같은 알람을 두 번 앞당기지 않게). */
+    private val wokenTargets = mutableSetOf<Long>()
+    private val smartLock = Mutex()
     private var sensorThread: HandlerThread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val accumulator = EpochAccumulator()
@@ -57,6 +67,7 @@ class SleepTrackingService : Service(), SensorEventListener {
     override fun onCreate() {
         super.onCreate()
         repository = SleepRepository(this)
+        alarms = AlarmRepository(this)
         sensorManager = getSystemService(SensorManager::class.java)
     }
 
@@ -119,7 +130,27 @@ class SleepTrackingService : Service(), SensorEventListener {
     private fun save(epoch: Epoch) {
         val id = sessionId
         if (id < 0) return
-        scope.launch { writeLock.withLock { repository.addEpoch(id, epoch) } }
+        scope.launch {
+            writeLock.withLock {
+                repository.addEpoch(id, epoch)
+                recentSpikes.addLast(epoch.spikeCount)
+                while (recentSpikes.size > SmartWake.RECENT_EPOCHS) recentSpikes.removeFirst()
+            }
+            checkSmartWake()
+        }
+    }
+
+    /** 스마트 알람 구간 안에서 얕은 잠으로 보이면 그 알람을 지금 울린다. */
+    private suspend fun checkSmartWake() = smartLock.withLock {
+        val now = System.currentTimeMillis()
+        val spikes = writeLock.withLock { recentSpikes.toList() }
+        for ((alarm, target) in alarms.smartTargets()) {
+            if (target in wokenTargets) continue
+            if (SmartWake.shouldWake(spikes, now, target, alarm.smartWindowMinutes)) {
+                wokenTargets += target
+                alarms.wakeEarly(alarm, target)
+            }
+        }
     }
 
     private fun stopTracking() {

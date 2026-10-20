@@ -1,5 +1,6 @@
 package com.smartalarm.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.smartalarm.app.alarm.RepeatDays
@@ -15,4 +16,7 @@ data class Alarm(
     val label: String = "",
     /** 다시 알림(스누즈) 중이면 다음에 울릴 시각(epoch ms). 재부팅해도 이어지도록 저장한다. */
     val snoozedUntil: Long? = null,
+    /** 스마트 알람 기상 구간(분). 0이면 꺼짐 = 정해진 시각에만 울린다. */
+    @ColumnInfo(defaultValue = "0")
+    val smartWindowMinutes: Int = 0,
 )

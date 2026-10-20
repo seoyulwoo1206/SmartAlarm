@@ -59,6 +59,7 @@ class AlarmActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 AlarmScreen(
                     label = ringing?.label.orEmpty(),
+                    earlyMinutes = ringing?.earlyMinutes ?: 0,
                     onSnooze = { AlarmRingingService.snooze(this) },
                     onDismiss = { AlarmRingingService.dismiss(this) },
                 )
@@ -82,7 +83,7 @@ class AlarmActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AlarmScreen(label: String, onSnooze: () -> Unit, onDismiss: () -> Unit) {
+private fun AlarmScreen(label: String, earlyMinutes: Int, onSnooze: () -> Unit, onDismiss: () -> Unit) {
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -107,6 +108,14 @@ private fun AlarmScreen(label: String, onSnooze: () -> Unit, onDismiss: () -> Un
                 text = label.ifBlank { stringResource(R.string.alarm_screen_message) },
                 style = MaterialTheme.typography.titleMedium,
             )
+            if (earlyMinutes > 0) {
+                Text(
+                    "얕은 잠 같아서 ${earlyMinutes}분 일찍 깨웠어요",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             Spacer(Modifier.height(64.dp))
             // 잠결에 "끄기"를 잘못 누르지 않도록 다시 알림을 위, 끄기를 아래에 둔다.
             OutlinedButton(

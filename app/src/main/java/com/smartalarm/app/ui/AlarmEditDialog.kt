@@ -19,7 +19,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -45,6 +49,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.smartalarm.app.R
 import com.smartalarm.app.alarm.RepeatDays
 import com.smartalarm.app.data.Alarm
+import com.smartalarm.app.sleep.SmartWake
 import java.time.DayOfWeek
 
 /** 알람 추가·수정 창. [onDelete]가 null이면 새 알람이라 삭제 버튼을 숨긴다. */
@@ -60,6 +65,7 @@ fun AlarmEditDialog(
     val timeState = rememberTimePickerState(initial.hour, initial.minute, is24Hour)
     var days by remember { mutableIntStateOf(initial.repeatDays) }
     var label by remember { mutableStateOf(initial.label) }
+    var smartWindow by remember { mutableIntStateOf(initial.smartWindowMinutes) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -107,6 +113,50 @@ fun AlarmEditDialog(
                         .padding(top = 16.dp),
                 )
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("스마트 알람", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "얕은 잠일 때 조금 일찍 깨워요",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = smartWindow > 0,
+                        onCheckedChange = { on -> smartWindow = if (on) SmartWake.DEFAULT_WINDOW_MINUTES else 0 },
+                    )
+                }
+                if (smartWindow > 0) {
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                    ) {
+                        SmartWake.WINDOW_CHOICES.forEachIndexed { i, minutes ->
+                            SegmentedButton(
+                                selected = smartWindow == minutes,
+                                onClick = { smartWindow = minutes },
+                                shape = SegmentedButtonDefaults.itemShape(i, SmartWake.WINDOW_CHOICES.size),
+                            ) { Text("${minutes}분 전부터") }
+                        }
+                    }
+                    Text(
+                        "수면 측정을 켜고 자야 동작해요. 측정하지 않았거나 계속 깊이 자면 " +
+                            "정해진 시각에 울려요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                    )
+                }
+
                 Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -127,6 +177,7 @@ fun AlarmEditDialog(
                                     minute = timeState.minute,
                                     repeatDays = days,
                                     label = label.trim(),
+                                    smartWindowMinutes = smartWindow,
                                     enabled = true,
                                 ),
                             )
