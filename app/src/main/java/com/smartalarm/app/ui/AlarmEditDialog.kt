@@ -73,6 +73,7 @@ fun AlarmEditDialog(
     ) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.padding(16.dp),
         ) {
             Column(

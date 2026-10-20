@@ -37,30 +37,32 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartalarm.app.sleep.SleepStage
+import com.smartalarm.app.ui.theme.AppColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 /**
- * 그래프 색. dataviz 기본 팔레트의 다크 모드 값.
- * 수면 단계는 순서가 있는 값이라 한 가지 색(파랑)의 진하기로 구분했다.
- * (validate_palette.js --mode dark --ordinal 통과: #184f95, #3987e5, #9ec5f4)
+ * 그래프 색. 앱 테마(미니멀 앰버)에 맞춘 값.
+ * 수면 단계는 순서가 있는 값이라 한 가지 색(앰버)의 진하기로 구분했다.
+ * (validate_palette.js --mode dark --ordinal --surface #0f0d0b 통과: #8a5a10, #d08a1c, #f6c978)
  */
 object SleepChartColors {
-    val surface = Color(0xFF1A1A19)
-    val inkPrimary = Color(0xFFF0EFEC)
-    val inkSecondary = Color(0xFFC3C2B7)
-    val inkMuted = Color(0xFF898781)
-    val grid = Color(0xFF2C2C2A)
-    val baseline = Color(0xFF383835)
-    // 뒤척임 선은 수면 상태 띠(파랑)와 헷갈리지 않게 중립 회색.
-    val movement = Color(0xFFC3C2B7)
+    val surface = AppColors.surface
+    val inkPrimary = AppColors.textPrimary
+    val inkSecondary = AppColors.textSecondary
+    val inkMuted = AppColors.textMuted
+    val grid = Color(0xFF1F1C19)
+    val baseline = AppColors.divider
+
+    // 뒤척임 선은 수면 상태 띠(앰버)와 헷갈리지 않게 따뜻한 회색.
+    val movement = Color(0xFFB8AFA3)
 
     fun stage(stage: SleepStage): Color = when (stage) {
-        SleepStage.DEEP -> Color(0xFF184F95)
-        SleepStage.LIGHT -> Color(0xFF3987E5)
-        SleepStage.AWAKE -> Color(0xFF9EC5F4)
+        SleepStage.DEEP -> Color(0xFF8A5A10)
+        SleepStage.LIGHT -> Color(0xFFD08A1C)
+        SleepStage.AWAKE -> Color(0xFFF6C978)
     }
 }
 

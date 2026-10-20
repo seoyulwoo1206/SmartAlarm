@@ -11,9 +11,13 @@ import java.util.Locale
 object AlarmFormat {
     private val format24 = DateTimeFormatter.ofPattern("HH:mm")
     private val format12 = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN)
+    private val format12Digits = DateTimeFormatter.ofPattern("h:mm")
 
     fun time(hour: Int, minute: Int, is24Hour: Boolean): String =
         LocalTime.of(hour, minute).format(if (is24Hour) format24 else format12)
+
+    /** 12시간제 숫자 부분만("7:05"). 오전/오후를 따로 작게 표시할 때. */
+    fun time12Digits(hour: Int, minute: Int): String = LocalTime.of(hour, minute).format(format12Digits)
 
     fun dayShort(day: DayOfWeek): String = when (day) {
         DayOfWeek.MONDAY -> "월"

@@ -1,6 +1,7 @@
 package com.smartalarm.app.ui
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,6 +48,7 @@ import com.smartalarm.app.sleep.SleepQuality
 import com.smartalarm.app.sleep.SleepStage
 import com.smartalarm.app.sleep.SleepStages
 import com.smartalarm.app.tracking.SleepTrackingService
+import com.smartalarm.app.ui.theme.AppColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -77,29 +80,30 @@ fun SleepTrackingCard(onOpenHistory: () -> Unit) {
             delay(30_000)
         }
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val info = tracking
+    // 미니멀 디자인: 카드 없이 버튼 한 줄 + 짧은 안내.
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val info = tracking
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (info == null) {
-                Text("수면 측정", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "자기 전에 시작하고 폰을 베개 옆 매트리스 위에 두세요. 소리는 녹음하지 않아요.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { SleepTrackingService.start(context) }) { Text("수면 측정 시작") }
-                    OutlinedButton(onClick = onOpenHistory) { Text("수면 기록") }
-                }
+                OutlinedButton(
+                    onClick = { SleepTrackingService.start(context) },
+                    border = BorderStroke(1.dp, AppColors.accent),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.accent),
+                ) { Text("수면 측정 시작") }
             } else {
-                val minutes = ((now - info.startedAt) / 60_000).toInt()
-                Text("수면 측정 중 · ${duration(minutes)}", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { SleepTrackingService.stop(context) }) { Text("측정 끝내기") }
-                    OutlinedButton(onClick = onOpenHistory) { Text("수면 기록") }
-                }
+                Button(onClick = { SleepTrackingService.stop(context) }) { Text("측정 끝내기") }
             }
+            TextButton(onClick = onOpenHistory) { Text("수면 기록", color = AppColors.textSecondary) }
         }
+        Text(
+            text = if (info == null) {
+                "자기 전에 시작하고 폰을 베개 옆 매트리스 위에 두세요. 소리는 녹음하지 않아요."
+            } else {
+                "수면 측정 중 · ${duration(((now - info.startedAt) / 60_000).toInt())}"
+            },
+            fontSize = 13.sp,
+            color = if (info == null) AppColors.textMuted else AppColors.accent,
+        )
     }
 }
 

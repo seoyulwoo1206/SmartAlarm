@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.smartalarm.app.R
 import com.smartalarm.app.alarm.AlarmRingingService
 import com.smartalarm.app.alarm.RingingState
+import com.smartalarm.app.ui.theme.SmartAlarmTheme
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -56,7 +56,7 @@ class AlarmActivity : ComponentActivity() {
             LaunchedEffect(ringing) {
                 if (ringing == null) finish()
             }
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            SmartAlarmTheme {
                 AlarmScreen(
                     label = ringing?.label.orEmpty(),
                     earlyMinutes = ringing?.earlyMinutes ?: 0,

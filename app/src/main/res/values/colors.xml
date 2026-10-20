@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose 바깥(시작 화면·아이콘)에서 쓰는 색. Compose 색은 ui/theme/AppTheme.kt -->
+    <color name="app_background">#FF000000</color>
+</resources>

@@ -2,7 +2,6 @@ package com.smartalarm.app.ui
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,16 +11,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,25 +31,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartalarm.app.R
 import com.smartalarm.app.data.Alarm
 import com.smartalarm.app.data.AlarmRepository
+import com.smartalarm.app.ui.theme.AppColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 
+/**
+ * 메인 화면. 위: 다음 알람까지 남은 시간(크게), [top](권한 안내),
+ * 가운데: 구분선으로 나눈 알람 목록, 아래: [bottom](수면 측정)과 수면 주기 계산.
+ */
 @Composable
-fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit = {}) {
+fun AlarmListScreen(
+    repository: AlarmRepository,
+    top: @Composable () -> Unit = {},
+    bottom: @Composable () -> Unit = {},
+) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
     val alarmsFlow = remember(repository) { repository.observeAll() }
@@ -62,7 +67,7 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
     var planning by remember { mutableStateOf(false) }
     val scheduleFailed = stringResource(R.string.schedule_failed)
 
-    // "다음 알람까지 남은 시간"을 1분마다 갱신.
+    // "다음 알람까지 남은 시간"을 30초마다 갱신.
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // 알람을 저장·변경한 직후에도 바로 맞는 값이 보이도록 목록이 바뀔 때마다 다시 시작.
     LaunchedEffect(alarms) {
@@ -90,6 +95,8 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { editing = Alarm(hour = 7, minute = 0) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.semantics { contentDescription = "알람 추가" },
             ) {
                 Text("+", fontSize = 28.sp)
@@ -101,32 +108,22 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            item { header() }
             item { NextAlarmSummary(list.orEmpty(), nowMillis) }
-            item {
-                OutlinedButton(
-                    onClick = { planning = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("🌙 수면 주기로 기상 시각 정하기")
-                }
-            }
+            item { Box(Modifier.padding(bottom = 16.dp)) { top() } }
             if (list != null && list.isEmpty()) {
                 item {
+                    HorizontalDivider(color = AppColors.divider)
                     Text(
                         stringResource(R.string.no_alarms),
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 48.dp),
+                        color = AppColors.textSecondary,
+                        modifier = Modifier.padding(vertical = 24.dp),
                     )
                 }
             }
             items(list.orEmpty(), key = { it.id }) { alarm ->
+                HorizontalDivider(color = AppColors.divider)
                 AlarmRow(
                     alarm = alarm,
                     is24Hour = is24Hour,
@@ -139,8 +136,18 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
                     },
                 )
             }
-            // 마지막 알람이 + 버튼에 가리지 않도록 여백.
-            item { Box(Modifier.padding(bottom = 72.dp)) }
+            item {
+                HorizontalDivider(color = AppColors.divider)
+                Box(Modifier.padding(top = 24.dp)) { bottom() }
+                TextButton(
+                    onClick = { planning = true },
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    Text("수면 주기로 기상 시각 정하기 →")
+                }
+            }
+            // 마지막 줄이 + 버튼에 가리지 않도록 여백.
+            item { Box(Modifier.padding(bottom = 88.dp)) }
         }
     }
 
@@ -179,16 +186,18 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
 private fun NextAlarmSummary(alarms: List<Alarm>, nowMillis: Long) {
     val now = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault())
     val next = alarms.filter { it.enabled }.minOfOrNull { AlarmRepository.triggerTimeOf(it, now) }
-    Column(modifier = Modifier.padding(vertical = 16.dp)) {
+    Column(modifier = Modifier.padding(top = 24.dp, bottom = 24.dp)) {
         Text(
-            text = if (next == null) "켜진 알람이 없어요" else "다음 알람",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = if (next == null) "켜진 알람이 없어요" else "다음 알람까지",
+            fontSize = 15.sp,
+            color = AppColors.textSecondary,
         )
         if (next != null) {
             Text(
-                text = AlarmFormat.remaining(next, nowMillis),
-                style = MaterialTheme.typography.headlineMedium,
+                text = AlarmFormat.remaining(next, nowMillis).removeSuffix(" 뒤"),
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Light,
+                color = AppColors.textPrimary,
             )
         }
     }
@@ -201,46 +210,54 @@ private fun AlarmRow(
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
-    val dim = if (alarm.enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant
-    Card(
+    val main = if (alarm.enabled) AppColors.textPrimary else AppColors.textMuted
+    val sub = if (alarm.enabled) AppColors.textSecondary else AppColors.textMuted
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(),
+            .clickable(onClick = onClick)
+            .padding(vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = AlarmFormat.time(alarm.hour, alarm.minute, is24Hour),
-                    fontSize = 40.sp,
-                    fontWeight = FontWeight.Light,
-                    color = dim,
-                )
-                val details = buildList {
-                    add(AlarmFormat.repeat(alarm.repeatDays))
-                    if (alarm.smartWindowMinutes > 0) add("스마트 ${alarm.smartWindowMinutes}분")
-                    if (alarm.label.isNotBlank()) add(alarm.label)
-                    alarm.snoozedUntil?.takeIf { alarm.enabled && it > System.currentTimeMillis() }?.let {
-                        val t = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
-                        add("다시 알림 ${AlarmFormat.time(t.hour, t.minute, is24Hour)}")
-                    }
+        Column(modifier = Modifier.weight(1f)) {
+            // "오전/오후"는 작게, 숫자만 크게.
+            Row(verticalAlignment = Alignment.Bottom) {
+                if (!is24Hour) {
+                    Text(
+                        text = if (alarm.hour < 12) "오전 " else "오후 ",
+                        fontSize = 18.sp,
+                        color = sub,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
                 }
                 Text(
-                    text = details.joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = if (is24Hour) {
+                        AlarmFormat.time(alarm.hour, alarm.minute, is24Hour = true)
+                    } else {
+                        AlarmFormat.time12Digits(alarm.hour, alarm.minute)
+                    },
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Light,
+                    color = main,
                 )
             }
-            Switch(
-                checked = alarm.enabled,
-                onCheckedChange = onToggle,
-                modifier = Modifier.semantics {
-                    contentDescription = "${AlarmFormat.time(alarm.hour, alarm.minute, true)} 알람 켜기"
-                },
-            )
+            val details = buildList {
+                add(AlarmFormat.repeat(alarm.repeatDays))
+                if (alarm.smartWindowMinutes > 0) add("스마트 ${alarm.smartWindowMinutes}분")
+                if (alarm.label.isNotBlank()) add(alarm.label)
+                alarm.snoozedUntil?.takeIf { alarm.enabled && it > System.currentTimeMillis() }?.let {
+                    val t = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+                    add("다시 알림 ${AlarmFormat.time(t.hour, t.minute, is24Hour)}")
+                }
+            }
+            Text(text = details.joinToString(" · "), fontSize = 14.sp, color = sub)
         }
+        Switch(
+            checked = alarm.enabled,
+            onCheckedChange = onToggle,
+            modifier = Modifier.semantics {
+                contentDescription = "${AlarmFormat.time(alarm.hour, alarm.minute, true)} 알람 켜기"
+            },
+        )
     }
 }
