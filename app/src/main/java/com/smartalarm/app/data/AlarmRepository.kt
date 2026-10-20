@@ -83,10 +83,19 @@ class AlarmRepository(context: Context) {
         // 앱 전체에서 하나: 알람이 울리는 순간과 사용자의 수정이 겹쳐도 순서대로 처리.
         private val lock = Mutex()
 
+        /** 폰이 꺼져 있어서 놓친 다시 알림을, 켜진 뒤 이 시간 안이면 바로 울린다. */
+        private const val MISSED_SNOOZE_GRACE_MS = 60 * 60_000L
+        private const val MISSED_SNOOZE_DELAY_MS = 5_000L
+
         /** 이 알람이 다음에 울릴 시각(epoch ms). 다시 알림 중이면 그 시각. */
         fun triggerTimeOf(alarm: Alarm, now: ZonedDateTime): Long {
-            val snooze = alarm.snoozedUntil?.takeIf { it > now.toInstant().toEpochMilli() }
-            return snooze ?: nextTriggerTime(alarm.hour, alarm.minute, alarm.repeatDays, now)
+            val nowMillis = now.toInstant().toEpochMilli()
+            alarm.snoozedUntil?.let { snooze ->
+                if (snooze > nowMillis) return snooze
+                // 울렸다면 onFired()가 지웠을 것이므로, 지난 값이 남아 있다면 놓친 것이다.
+                if (nowMillis - snooze < MISSED_SNOOZE_GRACE_MS) return nowMillis + MISSED_SNOOZE_DELAY_MS
+            }
+            return nextTriggerTime(alarm.hour, alarm.minute, alarm.repeatDays, now)
                 .toInstant()
                 .toEpochMilli()
         }

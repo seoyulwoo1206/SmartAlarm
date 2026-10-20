@@ -62,7 +62,8 @@ fun AlarmListScreen(repository: AlarmRepository, header: @Composable () -> Unit 
 
     // "다음 알람까지 남은 시간"을 1분마다 갱신.
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    // 알람을 저장·변경한 직후에도 바로 맞는 값이 보이도록 목록이 바뀔 때마다 다시 시작.
+    LaunchedEffect(alarms) {
         while (true) {
             nowMillis = System.currentTimeMillis()
             delay(30_000)

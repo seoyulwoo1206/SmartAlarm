@@ -11,6 +11,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.remember
 import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.ui.AlarmListScreen
+import com.smartalarm.app.ui.PermissionCard
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,7 +25,7 @@ class MainActivity : ComponentActivity() {
             // 밤에 쓰는 앱이라 처음부터 어두운 색을 쓴다.
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val repository = remember { AlarmRepository(this) }
-                AlarmListScreen(repository)
+                AlarmListScreen(repository, header = { PermissionCard() })
             }
         }
     }

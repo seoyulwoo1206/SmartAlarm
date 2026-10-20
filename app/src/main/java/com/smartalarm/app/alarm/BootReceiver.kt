@@ -31,7 +31,8 @@ class BootReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val TAG = "BootReceiver"
+        // 안드로이드 시스템에도 "BootReceiver" 태그가 있어서 로그가 섞이지 않게 다른 이름을 쓴다.
+        private const val TAG = "SmartAlarmBoot"
         private val HANDLED_ACTIONS = setOf(
             Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_BOOT_COMPLETED,
