@@ -19,6 +19,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // 개인용 앱이라 스토어에 올리지 않는다. 매일 쓰는 폰에는 빠른 release 빌드를
+            // 개발용 서명 키로 서명해 바로 설치한다(.\gradlew.bat installRelease).
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
