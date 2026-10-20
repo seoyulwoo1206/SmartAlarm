@@ -1,0 +1,181 @@
+package com.smartalarm.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.smartalarm.app.data.AppSettings
+import com.smartalarm.app.data.SettingsRepository
+import com.smartalarm.app.ui.theme.AppColors
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private const val THRESHOLD_MIN = 0.15f
+private const val THRESHOLD_MAX = 0.6f
+
+/** 판단 기준과 알람 동작을 조절하는 화면. 바꾸면 바로 저장된다. */
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repo = remember { SettingsRepository(context) }
+    val settingsFlow = remember { repo.settings }
+    val settings by settingsFlow.collectAsState(initial = null)
+    val scope = rememberCoroutineScope()
+    fun update(change: (AppSettings) -> AppSettings) = scope.launch { repo.update(change) }
+
+    Scaffold { padding ->
+        val s = settings ?: return@Scaffold
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                    TextButton(onClick = onBack) { Text("← 알람") }
+                    Text("설정", fontSize = 24.sp, color = AppColors.textPrimary)
+                }
+            }
+
+            item {
+                Section(
+                    title = "뒤척임 감지 민감도",
+                    help = "옆 침대 친구가 움직일 때 내 뒤척임으로 잡히면 오른쪽(둔감)으로 옮겨 보세요. " +
+                        "다음 수면 측정부터 적용돼요.",
+                ) {
+                    ThresholdSlider(s.spikeThreshold) { v -> update { it.copy(spikeThreshold = v) } }
+                }
+            }
+            item {
+                Section(
+                    title = "스마트 알람 기준",
+                    help = "얼마나 움직여야 \"얕은 잠\"으로 보고 깨울지예요. 너무 일찍 깨면 느긋하게, " +
+                        "늘 정시에 울리면 예민하게 바꿔 보세요.",
+                ) {
+                    Choice(
+                        options = listOf(2 to "예민", 3 to "보통", 6 to "느긋"),
+                        selected = s.smartWakeSpikes,
+                    ) { v -> update { it.copy(smartWakeSpikes = v) } }
+                }
+            }
+            item {
+                Section(title = "다시 알림 간격") {
+                    Choice(
+                        options = listOf(5 to "5분", 10 to "10분", 15 to "15분"),
+                        selected = s.snoozeMinutes,
+                    ) { v -> update { it.copy(snoozeMinutes = v) } }
+                }
+            }
+            item {
+                Section(title = "소리가 커지는 시간", help = "작은 소리로 시작해서 이 시간 동안 점점 커져요.") {
+                    Choice(
+                        options = listOf(0 to "바로 크게", 30 to "30초", 60 to "1분", 120 to "2분"),
+                        selected = s.rampSeconds,
+                    ) { v -> update { it.copy(rampSeconds = v) } }
+                }
+            }
+            item {
+                Section(title = "잠드는 데 걸리는 시간", help = "수면 주기로 기상 시각을 계산할 때 써요.") {
+                    Choice(
+                        options = listOf(5 to "5분", 10 to "10분", 15 to "15분", 20 to "20분", 30 to "30분"),
+                        selected = s.fallAsleepMinutes,
+                    ) { v -> update { it.copy(fallAsleepMinutes = v) } }
+                }
+            }
+            item {
+                HorizontalDivider(color = AppColors.divider)
+                TextButton(
+                    onClick = { update { AppSettings() } },
+                    modifier = Modifier.padding(top = 16.dp),
+                ) { Text("처음 값으로 되돌리기", color = AppColors.textSecondary) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, help: String? = null, content: @Composable () -> Unit) {
+    HorizontalDivider(color = AppColors.divider)
+    Column(
+        modifier = Modifier.padding(vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, fontSize = 17.sp, color = AppColors.textPrimary)
+        content()
+        if (help != null) Text(help, fontSize = 13.sp, color = AppColors.textMuted)
+    }
+}
+
+/** 슬라이더는 끄는 동안 화면에만 반영하고, 손을 뗄 때 저장한다(저장이 너무 잦지 않게). */
+@Composable
+private fun ThresholdSlider(value: Float, onChange: (Float) -> Unit) {
+    var current by remember(value) { mutableFloatStateOf(value) }
+    val label = when {
+        current < 0.25f -> "민감"
+        current > 0.4f -> "둔감"
+        else -> "보통"
+    }
+    Column {
+        Text(
+            "$label (${String.format(Locale.US, "%.2f", current)} m/s²)",
+            fontSize = 14.sp,
+            color = AppColors.accent,
+        )
+        Slider(
+            value = current,
+            onValueChange = { current = (it * 20).roundToInt() / 20f },
+            onValueChangeFinished = { onChange(current) },
+            valueRange = THRESHOLD_MIN..THRESHOLD_MAX,
+            steps = ((THRESHOLD_MAX - THRESHOLD_MIN) / 0.05f).roundToInt() - 1,
+            modifier = Modifier.semantics { contentDescription = "뒤척임 감지 민감도" },
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text("민감", fontSize = 12.sp, color = AppColors.textMuted, modifier = Modifier.weight(1f))
+            Text("둔감", fontSize = 12.sp, color = AppColors.textMuted)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, (value, label) ->
+            SegmentedButton(
+                selected = value == selected,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                icon = {},
+            ) { Text(label, fontSize = 13.sp, maxLines = 1) }
+        }
+    }
+}

@@ -28,6 +28,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.smartalarm.app.R
 import com.smartalarm.app.data.AlarmRepository
+import com.smartalarm.app.data.AppSettings
+import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.AlarmActivity
 import kotlinx.coroutines.CoroutineScope
@@ -48,11 +50,19 @@ class AlarmRingingService : Service() {
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var volumeStep = 0
+
+    /** 울리기 시작할 때 읽어 둔 설정(다시 알림 간격, 소리 커지는 시간). */
+    private var settings = AppSettings()
+    private val rampSteps: Int get() = (settings.rampSeconds * 1000L / RAMP_INTERVAL_MS).toInt()
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable {
         Log.w(TAG, "${AUTO_STOP_MS / 60_000}분 동안 끄지 않아 자동으로 멈춤")
         stopRinging()
     }
+    /** 점점 커지는 소리: 15%에서 시작해 설정한 시간 동안 최대까지. 0초면 바로 최대. */
+    private fun rampVolume(step: Int): Float =
+        if (rampSteps <= 0) 1f else (RAMP_START + (1f - RAMP_START) * step / rampSteps).coerceAtMost(1f)
+
     private val volumeRamp = object : Runnable {
         override fun run() {
             val p = player ?: return
@@ -89,10 +99,14 @@ class AlarmRingingService : Service() {
         // 이미 울리는 중이면 이전 소리를 정리하고 새 알람으로 바꾼다.
         releaseSoundAndVibration()
 
+        // 소리는 기본값으로 바로 울리고, 설정은 읽히는 대로 반영한다(설정 때문에 알람이 늦어지지 않게).
+        settings = AppSettings()
+
         val now = System.currentTimeMillis()
         // 스마트 알람이 일찍 깨운 경우 몇 분 일찍인지(반올림, 1분 미만은 정시로 본다).
         val earlyMinutes = Math.round((targetAtMillis - now) / 60_000.0).toInt().coerceAtLeast(0)
-        RingingState.set(RingingAlarm(alarmId, now, earlyMinutes = earlyMinutes))
+        RingingState.set(RingingAlarm(alarmId, now, earlyMinutes = earlyMinutes, snoozeMinutes = settings.snoozeMinutes))
+        scope.launch { applySettings(alarmId) }
         ensureChannel(this)
         ServiceCompat.startForeground(
             this,
@@ -123,6 +137,18 @@ class AlarmRingingService : Service() {
         }
     }
 
+    /** 설정을 읽어 다시 알림 간격(화면·알림 버튼)과 소리 커지는 속도에 반영한다. */
+    private suspend fun applySettings(alarmId: Long) {
+        val loaded = SettingsRepository(this).getQuickly(5_000)
+        settings = loaded
+        val current = RingingState.current.value ?: return
+        if (current.alarmId != alarmId) return
+        RingingState.set(current.copy(snoozeMinutes = loaded.snoozeMinutes))
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, buildNotification(alarmId, current.label))
+        if (loaded.rampSeconds == 0) player?.setVolume(1f, 1f)
+    }
+
     private fun snooze() {
         val ringing = RingingState.current.value
         if (ringing == null) {
@@ -132,8 +158,8 @@ class AlarmRingingService : Service() {
         // 소리는 바로 끄고, 저장이 끝난 뒤 서비스를 종료한다.
         releaseSoundAndVibration()
         scope.launch {
-            repository.snooze(ringing.alarmId, SNOOZE_MINUTES)
-            Log.i(TAG, "다시 알림: ${SNOOZE_MINUTES}분 뒤 id=${ringing.alarmId}")
+            repository.snooze(ringing.alarmId, settings.snoozeMinutes)
+            Log.i(TAG, "다시 알림: ${settings.snoozeMinutes}분 뒤 id=${ringing.alarmId}")
             stopRinging()
         }
     }
@@ -266,7 +292,7 @@ class AlarmRingingService : Service() {
             .setOngoing(true)
             .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
-            .addAction(0, getString(R.string.snooze_minutes, SNOOZE_MINUTES), serviceIntent(ACTION_SNOOZE, 2))
+            .addAction(0, getString(R.string.snooze_minutes, settings.snoozeMinutes), serviceIntent(ACTION_SNOOZE, 2))
             .addAction(0, getString(R.string.dismiss), serviceIntent(ACTION_DISMISS, 1))
             .build()
     }
@@ -289,7 +315,6 @@ class AlarmRingingService : Service() {
         const val EXTRA_ALARM_ID = "alarm_id"
         private const val EXTRA_TARGET_AT = "target_at"
 
-        const val SNOOZE_MINUTES = 5
 
         /** 아무도 끄지 않으면 이 시간 뒤 자동으로 멈춘다. */
         private const val AUTO_STOP_MS = 10 * 60_000L
@@ -297,10 +322,6 @@ class AlarmRingingService : Service() {
         /** 점점 커지는 소리: 15%에서 시작해 약 40초 동안 최대까지. */
         private const val RAMP_INTERVAL_MS = 2_000L
         private const val RAMP_START = 0.15f
-        private const val RAMP_STEPS = 20
-
-        private fun rampVolume(step: Int): Float =
-            (RAMP_START + (1f - RAMP_START) * step / RAMP_STEPS).coerceAtMost(1f)
 
         private val VIBRATION_PATTERN = longArrayOf(0, 800, 600)
         private val ALARM_AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()

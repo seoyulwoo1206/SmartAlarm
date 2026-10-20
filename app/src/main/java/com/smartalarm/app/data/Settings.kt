@@ -1,0 +1,96 @@
+package com.smartalarm.app.data
+
+import android.content.Context
+import android.util.Log
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.preferencesDataStoreFile
+import com.smartalarm.app.sleep.EpochAccumulator
+import com.smartalarm.app.sleep.SleepCycle
+import com.smartalarm.app.sleep.SmartWake
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** 사용자가 조절하는 값들. 기본값은 처음 정한 값이고, 실제 침대에서 써 보며 맞춘다. */
+data class AppSettings(
+    /** 뒤척임으로 셀 최소 흔들림(m/s²). 클수록 둔감 = 옆 침대 진동을 더 많이 무시. */
+    val spikeThreshold: Float = EpochAccumulator.DEFAULT_SPIKE_THRESHOLD,
+    /** 스마트 알람: 최근 1분 뒤척임이 이 이상이면 얕은 잠으로 본다. */
+    val smartWakeSpikes: Int = SmartWake.LIGHT_SLEEP_SPIKES,
+    val snoozeMinutes: Int = 5,
+    /** 소리가 최대까지 커지는 데 걸리는 시간(초). 0이면 바로 최대. */
+    val rampSeconds: Int = 30,
+    val fallAsleepMinutes: Int = SleepCycle.FALL_ASLEEP_MINUTES,
+)
+
+/**
+ * 설정 저장(DataStore). 알람이 재부팅 직후 잠금 상태에서도 읽을 수 있도록 기기 보호 저장소에 둔다.
+ * 읽기에 실패하면 기본값을 쓴다 — 설정 때문에 알람이 안 울리는 일이 없도록.
+ */
+class SettingsRepository(context: Context) {
+    private val store = storeFor(context)
+
+    val settings: Flow<AppSettings> = store.data
+        .catch { e ->
+            Log.e(TAG, "설정 읽기 실패, 기본값 사용", e)
+            emit(emptyPreferences())
+        }
+        .map { it.toSettings() }
+
+    suspend fun get(): AppSettings = settings.first()
+
+    /** 알람이 울리는 순간처럼 오래 기다리면 안 될 때: 잠깐만 기다리고 안 되면 기본값. */
+    suspend fun getQuickly(timeoutMillis: Long = 500): AppSettings =
+        withTimeoutOrNull(timeoutMillis) { get() } ?: AppSettings()
+
+    suspend fun update(change: (AppSettings) -> AppSettings) {
+        store.edit { prefs ->
+            val next = change(prefs.toSettings())
+            prefs[SPIKE_THRESHOLD] = next.spikeThreshold
+            prefs[SMART_WAKE_SPIKES] = next.smartWakeSpikes
+            prefs[SNOOZE_MINUTES] = next.snoozeMinutes
+            prefs[RAMP_SECONDS] = next.rampSeconds
+            prefs[FALL_ASLEEP_MINUTES] = next.fallAsleepMinutes
+        }
+    }
+
+    private fun Preferences.toSettings(): AppSettings {
+        val d = AppSettings()
+        return AppSettings(
+            spikeThreshold = this[SPIKE_THRESHOLD] ?: d.spikeThreshold,
+            smartWakeSpikes = this[SMART_WAKE_SPIKES] ?: d.smartWakeSpikes,
+            snoozeMinutes = this[SNOOZE_MINUTES] ?: d.snoozeMinutes,
+            rampSeconds = this[RAMP_SECONDS] ?: d.rampSeconds,
+            fallAsleepMinutes = this[FALL_ASLEEP_MINUTES] ?: d.fallAsleepMinutes,
+        )
+    }
+
+    companion object {
+        private const val TAG = "Settings"
+        private val SPIKE_THRESHOLD = floatPreferencesKey("spike_threshold")
+        private val SMART_WAKE_SPIKES = intPreferencesKey("smart_wake_spikes")
+        private val SNOOZE_MINUTES = intPreferencesKey("snooze_minutes")
+        private val RAMP_SECONDS = intPreferencesKey("ramp_seconds")
+        private val FALL_ASLEEP_MINUTES = intPreferencesKey("fall_asleep_minutes")
+
+        // DataStore는 파일 하나당 앱 전체에서 하나만 만들어야 한다.
+        @Volatile
+        private var instance: DataStore<Preferences>? = null
+
+        private fun storeFor(context: Context): DataStore<Preferences> =
+            instance ?: synchronized(this) {
+                instance ?: PreferenceDataStoreFactory.create {
+                    context.applicationContext.createDeviceProtectedStorageContext()
+                        .preferencesDataStoreFile("settings")
+                }.also { instance = it }
+            }
+    }
+}

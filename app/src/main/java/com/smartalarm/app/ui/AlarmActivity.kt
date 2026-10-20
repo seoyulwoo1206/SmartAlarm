@@ -60,6 +60,7 @@ class AlarmActivity : ComponentActivity() {
                 AlarmScreen(
                     label = ringing?.label.orEmpty(),
                     earlyMinutes = ringing?.earlyMinutes ?: 0,
+                    snoozeMinutes = ringing?.snoozeMinutes ?: 5,
                     onSnooze = { AlarmRingingService.snooze(this) },
                     onDismiss = { AlarmRingingService.dismiss(this) },
                 )
@@ -83,7 +84,13 @@ class AlarmActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AlarmScreen(label: String, earlyMinutes: Int, onSnooze: () -> Unit, onDismiss: () -> Unit) {
+private fun AlarmScreen(
+    label: String,
+    earlyMinutes: Int,
+    snoozeMinutes: Int,
+    onSnooze: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -125,7 +132,7 @@ private fun AlarmScreen(label: String, earlyMinutes: Int, onSnooze: () -> Unit, 
                     .height(64.dp),
             ) {
                 Text(
-                    stringResource(R.string.snooze_minutes, AlarmRingingService.SNOOZE_MINUTES),
+                    stringResource(R.string.snooze_minutes, snoozeMinutes),
                     fontSize = 20.sp,
                 )
             }

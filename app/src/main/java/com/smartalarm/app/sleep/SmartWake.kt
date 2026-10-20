@@ -19,8 +19,17 @@ object SmartWake {
             nowMillis >= targetMillis - windowMinutes * 60_000L &&
             nowMillis < targetMillis
 
-    /** @param recentSpikes 30초 칸마다의 뒤척임 수, 오래된 것부터. */
-    fun shouldWake(recentSpikes: List<Int>, nowMillis: Long, targetMillis: Long, windowMinutes: Int): Boolean =
+    /**
+     * @param recentSpikes 30초 칸마다의 뒤척임 수, 오래된 것부터.
+     * @param minSpikes 얕은 잠으로 볼 최소 뒤척임(설정에서 조절).
+     */
+    fun shouldWake(
+        recentSpikes: List<Int>,
+        nowMillis: Long,
+        targetMillis: Long,
+        windowMinutes: Int,
+        minSpikes: Int = LIGHT_SLEEP_SPIKES,
+    ): Boolean =
         inWindow(nowMillis, targetMillis, windowMinutes) &&
-            recentSpikes.takeLast(RECENT_EPOCHS).sum() >= LIGHT_SLEEP_SPIKES
+            recentSpikes.takeLast(RECENT_EPOCHS).sum() >= minSpikes
 }

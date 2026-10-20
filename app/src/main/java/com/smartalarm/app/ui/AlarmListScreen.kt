@@ -56,6 +56,7 @@ fun AlarmListScreen(
     repository: AlarmRepository,
     top: @Composable () -> Unit = {},
     bottom: @Composable () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
@@ -110,7 +111,14 @@ fun AlarmListScreen(
                 .padding(innerPadding),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            item { NextAlarmSummary(list.orEmpty(), nowMillis) }
+            item {
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(Modifier.weight(1f)) { NextAlarmSummary(list.orEmpty(), nowMillis) }
+                    TextButton(onClick = onOpenSettings, modifier = Modifier.padding(top = 16.dp)) {
+                        Text("설정", color = AppColors.textSecondary)
+                    }
+                }
+            }
             item { Box(Modifier.padding(bottom = 16.dp)) { top() } }
             if (list != null && list.isEmpty()) {
                 item {

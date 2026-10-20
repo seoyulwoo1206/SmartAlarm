@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.smartalarm.app.data.AppSettings
+import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.sleep.SleepCycle
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -54,8 +57,11 @@ private enum class PlanMode(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -> Unit) {
-    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+    val context = LocalContext.current
+    val is24Hour = DateFormat.is24HourFormat(context)
     val now = remember { ZonedDateTime.now() }
+    val settingsFlow = remember { SettingsRepository(context).settings }
+    val fallAsleep = settingsFlow.collectAsState(AppSettings()).value.fallAsleepMinutes
     var mode by remember { mutableStateOf(PlanMode.WAKE_FROM_BEDTIME) }
     var picking by remember { mutableStateOf(false) }
     // null이면 "지금 잔다".
@@ -121,7 +127,7 @@ fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -
                         text = if (customBedtime == null) "지금(${fmt(now)}) 잠자리에 들면" else "${fmt(bedtime)}에 잠자리에 들면",
                         onChange = { picking = true },
                     )
-                    SleepCycle.wakeOptions(bedtime).forEach { option ->
+                    SleepCycle.wakeOptions(bedtime, fallAsleep).forEach { option ->
                         OptionCard(
                             time = fmt(option.wakeAt),
                             sleepMinutes = option.sleepMinutes,
@@ -133,7 +139,7 @@ fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -
                 } else {
                     val wakeAt = SleepCycle.resolveWakeTime(wakeTime, now)
                     QuestionRow(text = "${fmt(wakeAt)}에 일어나려면", onChange = { picking = true })
-                    SleepCycle.bedtimeOptions(wakeAt).forEach { option ->
+                    SleepCycle.bedtimeOptions(wakeAt, fallAsleep).forEach { option ->
                         val passed = option.bedtime.isBefore(now)
                         OptionCard(
                             time = fmt(option.bedtime),
@@ -153,7 +159,7 @@ fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -
 
                 if (!picking) {
                     Text(
-                        "잠드는 데 약 ${SleepCycle.FALL_ASLEEP_MINUTES}분 걸린다고 보고 " +
+                        "잠드는 데 약 ${fallAsleep}분 걸린다고 보고(설정에서 바꿀 수 있어요) " +
                             "${SleepCycle.CYCLE_MINUTES}분 주기로 계산했어요. " +
                             "${SleepCycle.CYCLE_MINUTES}분은 평균값이라 사람마다 다를 수 있어요.",
                         style = MaterialTheme.typography.bodySmall,

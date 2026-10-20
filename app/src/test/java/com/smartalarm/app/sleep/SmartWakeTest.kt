@@ -35,6 +35,13 @@ class SmartWakeTest {
     }
 
     @Test
+    fun `기준을 느긋하게 하면 더 크게 움직여야 깨운다`() {
+        val spikes = listOf(0, 0, 2, 3)
+        assertTrue(SmartWake.shouldWake(spikes, minutesBefore(10), target, 30, minSpikes = 3))
+        assertFalse(SmartWake.shouldWake(spikes, minutesBefore(10), target, 30, minSpikes = 6))
+    }
+
+    @Test
     fun `스마트 알람이 꺼져 있으면 깨우지 않는다`() {
         assertFalse(SmartWake.shouldWake(listOf(10, 10), minutesBefore(5), target, 0))
     }

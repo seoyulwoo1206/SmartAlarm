@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import com.smartalarm.app.MainActivity
 import com.smartalarm.app.R
 import com.smartalarm.app.data.AlarmRepository
+import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
@@ -61,7 +62,10 @@ class SleepTrackingService : Service(), SensorEventListener {
     private val smartLock = Mutex()
     private var sensorThread: HandlerThread? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private val accumulator = EpochAccumulator()
+    /** 측정 시작 때 설정의 뒤척임 기준으로 새로 만든다. */
+    @Volatile
+    private var accumulator = EpochAccumulator()
+    private var smartWakeSpikes = SmartWake.LIGHT_SLEEP_SPIKES
     private var sessionId = -1L
 
     override fun onCreate() {
@@ -106,6 +110,9 @@ class SleepTrackingService : Service(), SensorEventListener {
             .apply { acquire(MAX_TRACKING_MS) }
 
         scope.launch {
+            val settings = SettingsRepository(this@SleepTrackingService).getQuickly()
+            accumulator = EpochAccumulator(spikeThreshold = settings.spikeThreshold)
+            smartWakeSpikes = settings.smartWakeSpikes
             sessionId = repository.startSession(accumulator.spikeThreshold)
             _state.value = TrackingInfo(sessionId, System.currentTimeMillis())
             val thread = HandlerThread("SleepSensor").also { it.start() }
@@ -146,7 +153,7 @@ class SleepTrackingService : Service(), SensorEventListener {
         val spikes = writeLock.withLock { recentSpikes.toList() }
         for ((alarm, target) in alarms.smartTargets()) {
             if (target in wokenTargets) continue
-            if (SmartWake.shouldWake(spikes, now, target, alarm.smartWindowMinutes)) {
+            if (SmartWake.shouldWake(spikes, now, target, alarm.smartWindowMinutes, smartWakeSpikes)) {
                 wokenTargets += target
                 alarms.wakeEarly(alarm, target)
             }
