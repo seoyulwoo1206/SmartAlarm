@@ -15,6 +15,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 배터리 최적화 예외를 앱 안에서 바로 요청하는 창을 띄우기 위해. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!--
+        수면 측정 서비스(가속도 센서). 안드로이드 14부터 "health" 종류의 포그라운드 서비스는
+        센서 관련 권한이 하나 필요한데, HIGH_SAMPLING_RATE_SENSORS는 사용자에게 묻지 않는 일반 권한이다.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
 
     <application
         android:allowBackup="true"
@@ -71,6 +77,11 @@
             android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".tracking.SleepTrackingService"
+            android:exported="false"
+            android:foregroundServiceType="health" />
     </application>
 
 </manifest>

@@ -1,0 +1,217 @@
+package com.smartalarm.app.tracking
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.smartalarm.app.MainActivity
+import com.smartalarm.app.R
+import com.smartalarm.app.data.SleepRepository
+import com.smartalarm.app.sleep.Epoch
+import com.smartalarm.app.sleep.EpochAccumulator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** 지금 측정 중인 세션. null이면 측정 중이 아님. */
+data class TrackingInfo(val sessionId: Long, val startedAt: Long)
+
+/**
+ * 밤새 가속도 센서로 뒤척임을 기록하는 포그라운드 서비스.
+ * 마이크는 쓰지 않는다(룸메이트 소리 간섭 방지).
+ */
+class SleepTrackingService : Service(), SensorEventListener {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writeLock = Mutex()
+    private lateinit var repository: SleepRepository
+    private lateinit var sensorManager: SensorManager
+    private var sensorThread: HandlerThread? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val accumulator = EpochAccumulator()
+    private var sessionId = -1L
+
+    override fun onCreate() {
+        super.onCreate()
+        repository = SleepRepository(this)
+        sensorManager = getSystemService(SensorManager::class.java)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> startTracking()
+            else -> stopTracking()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startTracking() {
+        if (_state.value != null) return
+        ensureChannel()
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            buildNotification(),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+            } else {
+                0
+            },
+        )
+        val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (accelerometer == null) {
+            Log.e(TAG, "가속도 센서 없음")
+            stopTracking()
+            return
+        }
+        // 화면이 꺼져도 센서 값을 계속 받도록 CPU를 깨워 둔다.
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SmartAlarm:sleepTracking")
+            .apply { acquire(MAX_TRACKING_MS) }
+
+        scope.launch {
+            sessionId = repository.startSession(accumulator.spikeThreshold)
+            _state.value = TrackingInfo(sessionId, System.currentTimeMillis())
+            val thread = HandlerThread("SleepSensor").also { it.start() }
+            sensorThread = thread
+            sensorManager.registerListener(
+                this@SleepTrackingService,
+                accelerometer,
+                SAMPLING_PERIOD_US,
+                Handler(thread.looper),
+            )
+            Log.i(TAG, "측정 시작: session=$sessionId")
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val epoch = accumulator.add(System.currentTimeMillis(), event.values[0], event.values[1], event.values[2])
+        if (epoch != null) save(epoch)
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun save(epoch: Epoch) {
+        val id = sessionId
+        if (id < 0) return
+        scope.launch { writeLock.withLock { repository.addEpoch(id, epoch) } }
+    }
+
+    private fun stopTracking() {
+        sensorManager.unregisterListener(this)
+        val thread = sensorThread
+        sensorThread = null
+        val id = sessionId
+        val last = accumulator.flush()
+        scope.launch {
+            writeLock.withLock {
+                if (id >= 0) {
+                    if (last != null) repository.addEpoch(id, last)
+                    repository.endSession(id)
+                    Log.i(TAG, "측정 종료: session=$id")
+                }
+            }
+            thread?.quitSafely()
+            wakeLock?.let { if (it.isHeld) it.release() }
+            wakeLock = null
+            sessionId = -1L
+            _state.value = null
+            ServiceCompat.stopForeground(this@SleepTrackingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        sensorManager.unregisterListener(this)
+        sensorThread?.quitSafely()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        _state.value = null
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun buildNotification(): Notification {
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stop = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, SleepTrackingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_alarm)
+            .setContentTitle("수면 측정 중")
+            .setContentText("폰을 베개 옆 매트리스 위에 두세요. 충전기를 꽂아 두면 좋아요.")
+            .setOngoing(true)
+            .setSilent(true)
+            .setContentIntent(open)
+            .addAction(0, "측정 끝내기", stop)
+            .build()
+    }
+
+    private fun ensureChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "수면 측정", NotificationManager.IMPORTANCE_LOW),
+        )
+    }
+
+    companion object {
+        private const val TAG = "SleepTracking"
+        private const val CHANNEL_ID = "sleep_tracking"
+        private const val NOTIFICATION_ID = 2001
+        private const val ACTION_START = "com.smartalarm.app.action.START_TRACKING"
+        private const val ACTION_STOP = "com.smartalarm.app.action.STOP_TRACKING"
+
+        /** 약 20번/초. 뒤척임을 잡기에 충분하고 배터리 부담이 적다. */
+        private const val SAMPLING_PERIOD_US = 50_000
+
+        /** 끄는 걸 잊어도 이 시간 뒤에는 CPU 깨우기를 놓는다. */
+        private const val MAX_TRACKING_MS = 14 * 60 * 60_000L
+
+        private val _state = MutableStateFlow<TrackingInfo?>(null)
+        val state: StateFlow<TrackingInfo?> = _state.asStateFlow()
+
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SleepTrackingService::class.java).setAction(ACTION_START),
+            )
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, SleepTrackingService::class.java).setAction(ACTION_STOP))
+        }
+    }
+}
