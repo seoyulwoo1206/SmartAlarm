@@ -1,0 +1,70 @@
+package com.smartalarm.app.debug
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.smartalarm.app.data.MovementEpoch
+import com.smartalarm.app.data.SleepDatabase
+import com.smartalarm.app.data.SleepSession
+import com.smartalarm.app.sleep.EpochAccumulator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.random.Random
+
+/**
+ * 개발용(debug 빌드에만 포함): 최근 2주 치 가짜 수면 기록을 넣어 주간 통계 화면을 확인한다.
+ * adb shell am broadcast -a com.smartalarm.app.debug.SEED_SLEEP -n com.smartalarm.app/.debug.DebugSeedReceiver
+ */
+class DebugSeedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                seed(context)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private suspend fun seed(context: Context) {
+        val dao = SleepDatabase.get(context).sleepDao()
+        val zone = ZoneId.systemDefault()
+        val random = Random(42)
+        val today = LocalDate.now(zone)
+        // 오늘 아침 포함 14번의 밤. 하루는 일부러 빼서 "기록 없음"도 보이게.
+        for (daysAgo in 13 downTo 0) {
+            if (daysAgo == 9) continue
+            val wakeDate = today.minusDays(daysAgo.toLong())
+            val bed = wakeDate.minusDays(1).atTime(23, 0).atZone(zone)
+                .plusMinutes(random.nextLong(-40, 90))
+            val sleepMinutes = random.nextInt(330, 510)
+            val start = bed.toInstant().toEpochMilli()
+            val end = start + sleepMinutes * 60_000L
+            val id = dao.insertSession(SleepSession(startedAt = start, endedAt = end, spikeThreshold = 0.3f))
+            val epochs = (0 until sleepMinutes * 2).map { i ->
+                val t = start + i * EpochAccumulator.EPOCH_MILLIS
+                val minute = i / 2
+                val spikes = when {
+                    minute < random.nextInt(5, 30) -> random.nextInt(5, 40) // 잠들기 전 뒤척임
+                    minute % 90 in 80..89 && random.nextInt(4) == 0 -> random.nextInt(2, 25) // 주기 끝 얕은 잠
+                    random.nextInt(200) == 0 -> random.nextInt(40, 70) // 가끔 깸
+                    random.nextInt(25) == 0 -> random.nextInt(1, 5)
+                    else -> 0
+                }
+                MovementEpoch(id, t, 600, spikes * 0.01f, if (spikes > 0) 1.5f else 0.02f, spikes)
+            }
+            dao.insertEpochs(epochs)
+        }
+        Log.i("DebugSeed", "가짜 수면 기록 넣음")
+    }
+
+    companion object {
+        const val ACTION = "com.smartalarm.app.debug.SEED_SLEEP"
+    }
+}

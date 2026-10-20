@@ -84,6 +84,11 @@
 - 판단 기준(임계값)은 설정에서 조절 가능하게, 원시 데이터는 저장해 두어 나중에 튜닝할 수 있게
 
 ### 4단계 — 수면 기록과 분석 (사용자 요청: Sleep Cycle 참고)
+#### 진행 상황 (2026-10-20)
+- 완료: 수면의 질 점수(`sleep/SleepQuality.kt`, 3시간 이상만, 항목별 점수 표시), 주간 통계(`sleep/WeeklyStats.kt`,
+  `ui/WeeklyStatsScreen.kt`, 요일별 막대 2개·지난주 대비·평균 취침/기상). 날짜는 모든 화면에서 **일어난 날** 기준.
+- 개발용 가짜 데이터: debug 빌드에만 있는 `DebugSeedReceiver`
+  → `adb shell am broadcast -a com.smartalarm.app.debug.SEED_SLEEP -n com.smartalarm.app/.debug.DebugSeedReceiver`
 - 밤별 기록: 잠든/깬 시각, 총 수면 시간, 밤새 뒤척임 그래프(얕은 잠·깊은 잠 추정 구간)
 - **수면의 질 점수**(0~100, 추정치): 수면 시간, 뒤척임 빈도, 잠들기까지 걸린 시간, 밤중에 깬 횟수 등을 조합.
   계산 방식은 화면에서 설명해 주고, 의학적 측정이 아님을 명시한다.

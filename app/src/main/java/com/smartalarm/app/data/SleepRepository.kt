@@ -3,6 +3,8 @@ package com.smartalarm.app.data
 import android.content.Context
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
+import com.smartalarm.app.sleep.NightReport
+import com.smartalarm.app.sleep.SleepQuality
 import kotlinx.coroutines.flow.Flow
 
 class SleepRepository(context: Context) {
@@ -13,6 +15,18 @@ class SleepRepository(context: Context) {
     fun observeEpochs(sessionId: Long): Flow<List<MovementEpoch>> = dao.observeEpochs(sessionId)
 
     suspend fun session(id: Long): SleepSession? = dao.session(id)
+
+    /** 끝난 기록 하나의 분석 결과. 측정 중이거나 데이터가 없으면 null. */
+    suspend fun report(session: SleepSession): NightReport? {
+        val end = session.endedAt ?: return null
+        val epochs = dao.epochs(session.id)
+        if (epochs.isEmpty()) return null
+        return SleepQuality.analyze(session.startedAt, end, epochs.map { it.spikeCount })
+    }
+
+    /** [from, to) 사이에 일어난 밤들의 분석 결과. */
+    suspend fun reportsEndedBetween(from: Long, to: Long): List<NightReport> =
+        dao.sessionsEndedBetween(from, to).mapNotNull { report(it) }
 
     suspend fun startSession(spikeThreshold: Float): Long {
         closeOrphanedSessions()

@@ -142,11 +142,15 @@ fun SleepChart(
             drawLine(SleepChartColors.grid, Offset(0f, plotH / 2), Offset(w, plotH / 2), 1f)
             drawLine(SleepChartColors.baseline, Offset(0f, plotH), Offset(w, plotH), 1f)
 
-            // 뒤척임: 2px 선 + 10% 면
+            // 뒤척임: 2px 선 + 10% 면. 긴 밤은 5분씩 묶어 그 구간의 최댓값으로 그려서 선이 빽빽하지 않게.
             if (epochs.isNotEmpty()) {
                 val line = Path()
                 val area = Path()
-                epochs.forEachIndexed { i, e ->
+                val bucket = if (epochs.size > 120) 10 else 1
+                val points = epochs.chunked(bucket).map { group ->
+                    ChartEpoch(group.first().start + (group.size - 1) * 15_000L, group.maxOf { it.spikes }, group.first().stage)
+                }
+                points.forEachIndexed { i, e ->
                     val px = x(e.start + 15_000)
                     val py = y(e.spikes)
                     if (i == 0) {
@@ -158,7 +162,7 @@ fun SleepChart(
                         area.lineTo(px, py)
                     }
                 }
-                area.lineTo(x(epochs.last().start + 15_000), plotH)
+                area.lineTo(x(points.last().start + 15_000), plotH)
                 area.close()
                 drawPath(area, SleepChartColors.movement.copy(alpha = 0.10f))
                 drawPath(
@@ -198,14 +202,19 @@ fun SleepChart(
             val start = Instant.ofEpochMilli(startMillis).atZone(zone)
             val stepHours = if (span > 8 * 3_600_000L) 2L else 1L
             var tick: ZonedDateTime = start.truncatedTo(ChronoUnit.HOURS).plusHours(1)
+            var lastRight = startLabel.size.width.toFloat()
             while (tick.toInstant().toEpochMilli() < endMillis) {
                 val tx = x(tick.toInstant().toEpochMilli())
                 drawLine(SleepChartColors.grid, Offset(tx, 0f), Offset(tx, plotH), 1f)
                 val label = measurer.measure(AlarmFormat.time(tick.hour, 0, is24Hour), labelStyle)
                 val lx = tx - label.size.width / 2
-                val fits = lx > startLabel.size.width + minGap &&
+                // 앞 글자나 끝 시각 글자와 붙으면 이 눈금 글자는 건너뛴다(선은 그대로).
+                val fits = lx > lastRight + minGap &&
                     lx + label.size.width < w - endLabel.size.width - minGap
-                if (fits) drawText(label, topLeft = Offset(lx, labelY))
+                if (fits) {
+                    drawText(label, topLeft = Offset(lx, labelY))
+                    lastRight = lx + label.size.width
+                }
                 tick = tick.plusHours(stepHours)
             }
 

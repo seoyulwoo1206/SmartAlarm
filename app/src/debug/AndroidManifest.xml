@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- debug 빌드에만 합쳐지는 매니페스트. 개발용 가짜 데이터 넣기. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".debug.DebugSeedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.smartalarm.app.debug.SEED_SLEEP" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

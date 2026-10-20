@@ -23,12 +23,14 @@ import com.smartalarm.app.ui.PermissionCard
 import com.smartalarm.app.ui.SleepHistoryScreen
 import com.smartalarm.app.ui.SleepNightScreen
 import com.smartalarm.app.ui.SleepTrackingCard
+import com.smartalarm.app.ui.WeeklyStatsScreen
 
 /** 화면 이동. 화면이 몇 개 없어서 별도 내비게이션 라이브러리 없이 상태로 관리한다. */
 private sealed interface Screen {
     data object Alarms : Screen
     data object SleepHistory : Screen
     data class SleepNight(val sessionId: Long) : Screen
+    data object Weekly : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -48,7 +50,7 @@ class MainActivity : ComponentActivity() {
 
                 BackHandler(enabled = screen != Screen.Alarms) {
                     screen = when (screen) {
-                        is Screen.SleepNight -> Screen.SleepHistory
+                        is Screen.SleepNight, Screen.Weekly -> Screen.SleepHistory
                         else -> Screen.Alarms
                     }
                 }
@@ -66,8 +68,10 @@ class MainActivity : ComponentActivity() {
                     Screen.SleepHistory -> SleepHistoryScreen(
                         sleep,
                         onOpen = { screen = Screen.SleepNight(it) },
+                        onOpenWeekly = { screen = Screen.Weekly },
                         onBack = { screen = Screen.Alarms },
                     )
+                    Screen.Weekly -> WeeklyStatsScreen(sleep, onBack = { screen = Screen.SleepHistory })
                     is Screen.SleepNight -> SleepNightScreen(
                         sleep,
                         s.sessionId,

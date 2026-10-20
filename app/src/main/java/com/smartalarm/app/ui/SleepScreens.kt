@@ -16,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -27,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -39,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import com.smartalarm.app.data.MovementEpoch
 import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.data.SleepSession
+import com.smartalarm.app.sleep.NightReport
+import com.smartalarm.app.sleep.SleepQuality
 import com.smartalarm.app.sleep.SleepStage
 import com.smartalarm.app.sleep.SleepStages
 import com.smartalarm.app.tracking.SleepTrackingService
@@ -101,7 +105,12 @@ fun SleepTrackingCard(onOpenHistory: () -> Unit) {
 
 /** 지난 수면 기록 목록. */
 @Composable
-fun SleepHistoryScreen(repository: SleepRepository, onOpen: (Long) -> Unit, onBack: () -> Unit) {
+fun SleepHistoryScreen(
+    repository: SleepRepository,
+    onOpen: (Long) -> Unit,
+    onOpenWeekly: () -> Unit,
+    onBack: () -> Unit,
+) {
     val sessionsFlow = remember(repository) { repository.observeSessions() }
     val sessions by sessionsFlow.collectAsState(initial = null)
     val tracking by SleepTrackingService.state.collectAsState()
@@ -120,7 +129,8 @@ fun SleepHistoryScreen(repository: SleepRepository, onOpen: (Long) -> Unit, onBa
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onBack) { Text("← 알람") }
-                    Text("수면 기록", style = MaterialTheme.typography.headlineSmall)
+                    Text("수면 기록", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = onOpenWeekly) { Text("주간 통계") }
                 }
             }
             val list = sessions
@@ -134,14 +144,15 @@ fun SleepHistoryScreen(repository: SleepRepository, onOpen: (Long) -> Unit, onBa
                 }
             }
             items(list.orEmpty(), key = { it.id }) { s ->
-                SessionRow(s, isTracking = tracking?.sessionId == s.id, onClick = { onOpen(s.id) })
+                val score by produceState<Int?>(null, s.id, s.endedAt) { value = repository.report(s)?.score }
+                SessionRow(s, score, isTracking = tracking?.sessionId == s.id, onClick = { onOpen(s.id) })
             }
         }
     }
 }
 
 @Composable
-private fun SessionRow(session: SleepSession, isTracking: Boolean, onClick: () -> Unit) {
+private fun SessionRow(session: SleepSession, score: Int?, isTracking: Boolean, onClick: () -> Unit) {
     val is24 = DateFormat.is24HourFormat(LocalContext.current)
     val zone = ZoneId.systemDefault()
     val start = Instant.ofEpochMilli(session.startedAt).atZone(zone)
@@ -149,8 +160,10 @@ private fun SessionRow(session: SleepSession, isTracking: Boolean, onClick: () -
     Card(modifier = Modifier
         .fillMaxWidth()
         .clickable(onClick = onClick)) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(start.format(dateFormat), style = MaterialTheme.typography.titleMedium)
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            // 주간 통계와 같은 기준: 일어난 날(측정 중이면 시작한 날).
+            Text((end ?: start).format(dateFormat), style = MaterialTheme.typography.titleMedium)
             Text(
                 buildString {
                     append(AlarmFormat.time(start.hour, start.minute, is24))
@@ -166,6 +179,58 @@ private fun SessionRow(session: SleepSession, isTracking: Boolean, onClick: () -
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (score != null) {
+            Column(horizontalAlignment = Alignment.End) {
+                Text("$score", fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                Text("수면의 질", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        }
+    }
+}
+
+/** 수면의 질 점수와 항목별 점수. 왜 이 점수인지 보이도록 항목을 모두 펼쳐 둔다. */
+@Composable
+private fun QualityCard(report: NightReport) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val score = report.score
+            if (score == null) {
+                Text("수면의 질", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${SleepQuality.MIN_SCORED_MINUTES / 60}시간 이상 측정해야 점수를 낼 수 있어요.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Column
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("$score", fontSize = 56.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    " / 100  수면의 질 (추정)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+            }
+            report.parts.forEach { part ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row {
+                        Text(part.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text("${part.points} / ${part.max}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    // 미터: 채운 부분과 빈 부분을 같은 파랑의 진하기로(dataviz 미터 규칙)
+                    LinearProgressIndicator(
+                        progress = { part.points / part.max.toFloat() },
+                        color = SleepChartColors.stage(SleepStage.LIGHT),
+                        trackColor = SleepChartColors.stage(SleepStage.DEEP).copy(alpha = 0.45f),
+                        drawStopIndicator = {},
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(part.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
@@ -188,6 +253,11 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
     val chartEpochs = remember(epochs, stages) {
         epochs.mapIndexed { i, e -> ChartEpoch(e.start, e.spikeCount, stages[i]) }
     }
+    val report = remember(epochs, session) {
+        val s = session
+        val end = s?.endedAt
+        if (s == null || end == null || epochs.isEmpty()) null else SleepQuality.analyze(s.startedAt, end, spikes)
+    }
 
     Scaffold { padding ->
         LazyColumn(
@@ -201,8 +271,9 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onBack) { Text("← 기록") }
                     Text(
-                        session?.let { Instant.ofEpochMilli(it.startedAt).atZone(ZoneId.systemDefault()).format(dateFormat) }
-                            .orEmpty(),
+                        session?.let {
+                            Instant.ofEpochMilli(it.endedAt ?: it.startedAt).atZone(ZoneId.systemDefault()).format(dateFormat)
+                        }.orEmpty(),
                         style = MaterialTheme.typography.headlineSmall,
                     )
                 }
@@ -225,6 +296,9 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                         StatTile("깊은 잠(추정)", "${summary.deepPercent}%", Modifier.weight(1f))
                         StatTile("뒤척임", "${summary.movementEvents}번", Modifier.weight(1f))
                     }
+                }
+                if (report != null) {
+                    item { QualityCard(report) }
                 }
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = SleepChartColors.surface)) {
@@ -286,7 +360,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
     Card(modifier = modifier.heightIn(min = 88.dp)) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }

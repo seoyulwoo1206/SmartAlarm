@@ -64,8 +64,18 @@ interface SleepDao {
     @Insert
     suspend fun insertEpoch(epoch: MovementEpoch)
 
+    @Insert
+    suspend fun insertEpochs(epochs: List<MovementEpoch>)
+
     @Query("SELECT * FROM movement_epochs WHERE sessionId = :sessionId ORDER BY start")
     fun observeEpochs(sessionId: Long): Flow<List<MovementEpoch>>
+
+    @Query("SELECT * FROM movement_epochs WHERE sessionId = :sessionId ORDER BY start")
+    suspend fun epochs(sessionId: Long): List<MovementEpoch>
+
+    /** [from, to) 사이에 끝난(일어난) 기록. */
+    @Query("SELECT * FROM sleep_sessions WHERE endedAt >= :from AND endedAt < :to ORDER BY startedAt")
+    suspend fun sessionsEndedBetween(from: Long, to: Long): List<SleepSession>
 
     @Query("SELECT MAX(start) FROM movement_epochs WHERE sessionId = :sessionId")
     suspend fun lastEpochStart(sessionId: Long): Long?
