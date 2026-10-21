@@ -47,6 +47,7 @@ import com.smartalarm.app.sleep.NightReport
 import com.smartalarm.app.sleep.SleepQuality
 import com.smartalarm.app.sleep.SleepStage
 import com.smartalarm.app.sleep.SleepStages
+import com.smartalarm.app.sleep.Mood
 import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.theme.AppColors
 import kotlinx.coroutines.delay
@@ -178,6 +179,7 @@ private fun SessionRow(session: SleepSession, score: Int?, isTracking: Boolean, 
                         append(AlarmFormat.time(end.hour, end.minute, is24))
                         append(" · ")
                         append(duration(((session.endedAt - session.startedAt) / 60_000).toInt()))
+                        Mood.of(session.mood)?.let { append(" · ${it.label}") }
                     }
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -304,6 +306,16 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                 if (report != null) {
                     item { QualityCard(report) }
                 }
+                session?.takeIf { it.endedAt != null }?.let { s ->
+                    item {
+                        MoodCard(Mood.of(s.mood)) { mood ->
+                            scope.launch {
+                                repository.setMood(s.id, mood)
+                                session = repository.session(s.id)
+                            }
+                        }
+                    }
+                }
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = SleepChartColors.surface)) {
                         SleepChart(
@@ -356,6 +368,30 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } },
         )
+    }
+}
+
+/** 아침 기분. 알림에서 답하지 못했으면 여기서 고를 수 있다. */
+@Composable
+private fun MoodCard(mood: Mood?, onPick: (Mood) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("일어났을 때 기분", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Mood.entries.forEach { m ->
+                    if (m == mood) {
+                        Button(onClick = { onPick(m) }) { Text(m.label) }
+                    } else {
+                        OutlinedButton(onClick = { onPick(m) }) { Text(m.label) }
+                    }
+                }
+            }
+            Text(
+                "기분 기록이 쌓이면 스마트 알람이 정말 개운하게 깨웠는지 확인하는 데 써요.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

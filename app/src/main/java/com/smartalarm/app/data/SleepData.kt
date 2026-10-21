@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.smartalarm.app.sleep.Epoch
 import kotlinx.coroutines.flow.Flow
 
@@ -22,6 +24,8 @@ data class SleepSession(
     val endedAt: Long? = null,
     /** 측정에 쓴 뒤척임 기준값. 나중에 기준을 바꿔도 예전 기록을 해석할 수 있게 함께 저장. */
     val spikeThreshold: Float,
+    /** 아침 기분([com.smartalarm.app.sleep.Mood.code]). 답하지 않았으면 null. */
+    val mood: Int? = null,
 )
 
 /** 30초마다의 움직임 통계. 기준값 튜닝을 위해 원시 통계를 그대로 남긴다. */
@@ -80,6 +84,12 @@ interface SleepDao {
     @Query("SELECT MAX(start) FROM movement_epochs WHERE sessionId = :sessionId")
     suspend fun lastEpochStart(sessionId: Long): Long?
 
+    @Query("UPDATE sleep_sessions SET mood = :mood WHERE id = :id")
+    suspend fun setMood(id: Long, mood: Int)
+
+    @Query("SELECT id FROM sleep_sessions WHERE endedAt >= :since ORDER BY endedAt DESC LIMIT 1")
+    suspend fun latestEndedSince(since: Long): Long?
+
     @Query("DELETE FROM movement_epochs WHERE sessionId = :id")
     suspend fun deleteEpochs(id: Long)
 
@@ -92,7 +102,7 @@ interface SleepDao {
  * - 알람 DB를 건드리지 않아 기존 알람이 안전하다.
  * - 수면 기록은 개인적인 정보라 잠금을 풀어야 읽을 수 있는 일반 저장소에 둔다.
  */
-@Database(entities = [SleepSession::class, MovementEpoch::class], version = 1, exportSchema = false)
+@Database(entities = [SleepSession::class, MovementEpoch::class], version = 2, exportSchema = false)
 abstract class SleepDatabase : RoomDatabase() {
     abstract fun sleepDao(): SleepDao
 
@@ -100,13 +110,23 @@ abstract class SleepDatabase : RoomDatabase() {
         @Volatile
         private var instance: SleepDatabase? = null
 
+        /** 1 → 2: 아침 기분 칸 추가. 기존 기록은 답 없음(null). */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sleep_sessions ADD COLUMN mood INTEGER")
+            }
+        }
+
         fun get(context: Context): SleepDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     SleepDatabase::class.java,
                     "sleep.db",
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
     }
 }

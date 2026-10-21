@@ -88,7 +88,7 @@ class AlarmRingingService : Service() {
             )
             ACTION_SNOOZE -> snooze()
             // 사용자가 "끄기"를 누르면 일어난 것이므로 수면 측정도 끝낸다.
-            ACTION_DISMISS -> stopRinging(endSleepTracking = true)
+            ACTION_DISMISS -> stopRinging(endSleepTracking = true, checkAwake = true)
             else -> stopRinging()
         }
         // 시스템이 서비스를 죽였다가 다시 살릴 때 알람이 엉뚱하게 다시 울리지 않도록.
@@ -98,6 +98,8 @@ class AlarmRingingService : Service() {
     private fun startRinging(alarmId: Long, targetAtMillis: Long) {
         // 이미 울리는 중이면 이전 소리를 정리하고 새 알람으로 바꾼다.
         releaseSoundAndVibration()
+        // 기상 확인을 기다리던 중이면 지금 울리는 것으로 충분하다.
+        WakeCheck.cancel(this)
 
         // 소리는 기본값으로 바로 울리고, 설정은 읽히는 대로 반영한다(설정 때문에 알람이 늦어지지 않게).
         settings = AppSettings()
@@ -164,12 +166,17 @@ class AlarmRingingService : Service() {
         }
     }
 
-    private fun stopRinging(endSleepTracking: Boolean = false) {
+    /** @param checkAwake 사용자가 직접 끈 경우: 다시 잠들지 않았는지 잠시 뒤 확인한다. */
+    private fun stopRinging(endSleepTracking: Boolean = false, checkAwake: Boolean = false) {
         handler.removeCallbacks(autoStop)
         releaseSoundAndVibration()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        val wasRinging = RingingState.current.value != null
+        val ringing = RingingState.current.value
+        val wasRinging = ringing != null
+        if (checkAwake && ringing != null && settings.wakeCheck) {
+            WakeCheck.schedule(this, ringing.alarmId, SleepTrackingService.state.value?.sessionId ?: -1)
+        }
         RingingState.set(null)
         if (endSleepTracking && wasRinging && SleepTrackingService.state.value != null) {
             SleepTrackingService.stop(this)

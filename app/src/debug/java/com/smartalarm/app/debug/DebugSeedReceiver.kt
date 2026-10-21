@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.smartalarm.app.alarm.AlarmRingingService
 import com.smartalarm.app.data.MovementEpoch
 import com.smartalarm.app.data.SleepDatabase
 import com.smartalarm.app.data.SleepSession
@@ -18,9 +19,16 @@ import kotlin.random.Random
 /**
  * 개발용(debug 빌드에만 포함): 최근 2주 치 가짜 수면 기록을 넣어 주간 통계 화면을 확인한다.
  * adb shell am broadcast -a com.smartalarm.app.debug.SEED_SLEEP -n com.smartalarm.app/.debug.DebugSeedReceiver
+ *
+ * 알람을 지금 바로 울리기(기다리지 않고 울림·기상 확인 테스트):
+ * adb shell am broadcast -a com.smartalarm.app.debug.RING_NOW --el alarm_id 1 -n com.smartalarm.app/.debug.DebugSeedReceiver
  */
 class DebugSeedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_RING_NOW) {
+            AlarmRingingService.start(context, intent.getLongExtra("alarm_id", -1), System.currentTimeMillis())
+            return
+        }
         if (intent.action != ACTION) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -66,5 +74,6 @@ class DebugSeedReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION = "com.smartalarm.app.debug.SEED_SLEEP"
+        const val ACTION_RING_NOW = "com.smartalarm.app.debug.RING_NOW"
     }
 }

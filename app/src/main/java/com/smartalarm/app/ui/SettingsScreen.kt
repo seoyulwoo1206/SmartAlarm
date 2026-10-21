@@ -135,6 +135,19 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item {
                 Section(
+                    title = "다시 잠들기 방지",
+                    help = "알람을 끄고 3분 뒤 \"일어났어요?\" 알림이 와요. 2분 안에 누르지 않으면 알람이 다시 울려요. " +
+                        "기분 버튼(개운함·보통·피곤함)을 누르면 수면 기록에 남아요.",
+                ) {
+                    Switch(
+                        checked = s.wakeCheck,
+                        onCheckedChange = { v -> update { it.copy(wakeCheck = v) } },
+                        modifier = Modifier.semantics { contentDescription = "다시 잠들기 방지" },
+                    )
+                }
+            }
+            item {
+                Section(
                     title = "충전기를 꽂으면 측정 알림",
                     help = "알람 10시간 전부터 충전기를 꽂으면 \"수면 측정 시작할까요?\" 알림을 띄워요. 소리·진동은 없어요.",
                 ) {

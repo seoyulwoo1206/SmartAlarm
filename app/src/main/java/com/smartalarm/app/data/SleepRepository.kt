@@ -3,6 +3,7 @@ package com.smartalarm.app.data
 import android.content.Context
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
+import com.smartalarm.app.sleep.Mood
 import com.smartalarm.app.sleep.NightReport
 import com.smartalarm.app.sleep.SleepQuality
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +37,17 @@ class SleepRepository(context: Context) {
     suspend fun addEpoch(sessionId: Long, epoch: Epoch) = dao.insertEpoch(MovementEpoch.of(sessionId, epoch))
 
     suspend fun endSession(sessionId: Long) = dao.endSession(sessionId, System.currentTimeMillis())
+
+    /**
+     * 아침 기분을 기록한다. [sessionId]가 없으면(-1) 최근 3시간 안에 끝난 기록에 남긴다.
+     * 측정하지 않은 날이면 남길 곳이 없으니 버린다.
+     */
+    suspend fun setMood(sessionId: Long, mood: Mood) {
+        val id = sessionId.takeIf { it >= 0 }
+            ?: dao.latestEndedSince(System.currentTimeMillis() - 3 * 60 * 60_000L)
+            ?: return
+        dao.setMood(id, mood.code)
+    }
 
     suspend fun delete(sessionId: Long) {
         dao.deleteEpochs(sessionId)

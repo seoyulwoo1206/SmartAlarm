@@ -32,6 +32,8 @@ data class AppSettings(
     val fallAsleepMinutes: Int = SleepCycle.FALL_ASLEEP_MINUTES,
     /** 자기 전에 충전기를 꽂으면 "측정 시작할까요?" 알림. */
     val chargeReminder: Boolean = true,
+    /** 알람을 끈 뒤 "일어났어요?" 확인, 답이 없으면 다시 울림. */
+    val wakeCheck: Boolean = true,
 )
 
 /**
@@ -63,6 +65,7 @@ class SettingsRepository(context: Context) {
             prefs[RAMP_SECONDS] = next.rampSeconds
             prefs[FALL_ASLEEP_MINUTES] = next.fallAsleepMinutes
             prefs[CHARGE_REMINDER] = next.chargeReminder
+            prefs[WAKE_CHECK] = next.wakeCheck
         }
     }
 
@@ -75,6 +78,7 @@ class SettingsRepository(context: Context) {
             rampSeconds = this[RAMP_SECONDS] ?: d.rampSeconds,
             fallAsleepMinutes = this[FALL_ASLEEP_MINUTES] ?: d.fallAsleepMinutes,
             chargeReminder = this[CHARGE_REMINDER] ?: d.chargeReminder,
+            wakeCheck = this[WAKE_CHECK] ?: d.wakeCheck,
         )
     }
 
@@ -86,6 +90,7 @@ class SettingsRepository(context: Context) {
         private val RAMP_SECONDS = intPreferencesKey("ramp_seconds")
         private val FALL_ASLEEP_MINUTES = intPreferencesKey("fall_asleep_minutes")
         private val CHARGE_REMINDER = booleanPreferencesKey("charge_reminder")
+        private val WAKE_CHECK = booleanPreferencesKey("wake_check")
 
         // DataStore는 파일 하나당 앱 전체에서 하나만 만들어야 한다.
         @Volatile
