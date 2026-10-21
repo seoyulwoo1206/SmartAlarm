@@ -18,6 +18,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -130,6 +131,18 @@ fun SettingsScreen(onBack: () -> Unit) {
                         options = listOf(5 to "5분", 10 to "10분", 15 to "15분", 20 to "20분", 30 to "30분"),
                         selected = s.fallAsleepMinutes,
                     ) { v -> update { it.copy(fallAsleepMinutes = v) } }
+                }
+            }
+            item {
+                Section(
+                    title = "충전기를 꽂으면 측정 알림",
+                    help = "알람 10시간 전부터 충전기를 꽂으면 \"수면 측정 시작할까요?\" 알림을 띄워요. 소리·진동은 없어요.",
+                ) {
+                    Switch(
+                        checked = s.chargeReminder,
+                        onCheckedChange = { v -> update { it.copy(chargeReminder = v) } },
+                        modifier = Modifier.semantics { contentDescription = "충전기를 꽂으면 측정 알림" },
+                    )
                 }
             }
             item {

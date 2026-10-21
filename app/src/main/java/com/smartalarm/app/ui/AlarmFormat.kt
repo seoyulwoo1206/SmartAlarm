@@ -3,7 +3,9 @@ package com.smartalarm.app.ui
 import com.smartalarm.app.alarm.RepeatDays
 import java.time.DayOfWeek
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -35,6 +37,30 @@ object AlarmFormat {
         RepeatDays.WEEKDAYS -> "평일"
         RepeatDays.WEEKEND -> "주말"
         else -> DayOfWeek.entries.filter { RepeatDays.contains(mask, it) }.joinToString(" ") { dayShort(it) }
+    }
+
+    /** "내일 오전 7:00", "오늘 오후 1:50", "금 오전 7:00" 같은 날짜+시각. */
+    fun dayAndTime(atMillis: Long, nowMillis: Long, is24Hour: Boolean): String {
+        val zone = ZoneId.systemDefault()
+        val at = Instant.ofEpochMilli(atMillis).atZone(zone)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val day = when (at.toLocalDate()) {
+            today -> "오늘"
+            today.plusDays(1) -> "내일"
+            else -> dayShort(at.dayOfWeek)
+        }
+        return "$day ${time(at.hour, at.minute, is24Hour)}"
+    }
+
+    /** "1시간 45분", "20분" 같은 길이. */
+    fun duration(minutes: Int): String {
+        val h = minutes / 60
+        val m = minutes % 60
+        return when {
+            h == 0 -> "${m}분"
+            m == 0 -> "${h}시간"
+            else -> "${h}시간 ${m}분"
+        }
     }
 
     /** "7시간 20분 뒤" 같은 남은 시간. 분 단위는 올림해서 "0분 뒤"가 나오지 않게 한다. */

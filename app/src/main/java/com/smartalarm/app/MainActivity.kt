@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
                 val alarms = remember { AlarmRepository(this) }
                 val sleep = remember { SleepRepository(this) }
                 var screen by remember { mutableStateOf<Screen>(Screen.Alarms) }
+                // 위젯에서 "알람 없음" 상태로 눌렀을 때: 수면 주기 추천을 열고, 알람을 저장하면 측정도 시작.
+                val planAndTrack = remember { intent.getBooleanExtra(EXTRA_PLAN_AND_TRACK, false) }
 
                 BackHandler(enabled = screen != Screen.Alarms) {
                     screen = when (screen) {
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
                         top = { PermissionCard() },
                         bottom = { SleepTrackingCard(onOpenHistory = { screen = Screen.SleepHistory }) },
                         onOpenSettings = { screen = Screen.Settings },
+                        planAndTrack = planAndTrack,
                     )
                     Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Alarms })
                     Screen.SleepHistory -> SleepHistoryScreen(
@@ -81,5 +84,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_PLAN_AND_TRACK = "com.smartalarm.app.extra.PLAN_AND_TRACK"
     }
 }

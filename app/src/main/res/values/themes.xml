@@ -5,4 +5,9 @@
         <!-- 앱이 뜨기 전 잠깐 보이는 바탕도 검정으로(흰 화면이 번쩍이지 않게). -->
         <item name="android:windowBackground">@color/app_background</item>
     </style>
+
+    <!-- 위젯 버튼을 눌렀을 때 잠깐 거쳐 가는 보이지 않는 화면. -->
+    <style name="Theme.SmartAlarm.Invisible" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

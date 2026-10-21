@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.smartalarm.app.R
 import com.smartalarm.app.data.Alarm
 import com.smartalarm.app.data.AlarmRepository
+import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.theme.AppColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -57,6 +58,7 @@ fun AlarmListScreen(
     top: @Composable () -> Unit = {},
     bottom: @Composable () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    planAndTrack: Boolean = false,
 ) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
@@ -65,7 +67,10 @@ fun AlarmListScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var editing by remember { mutableStateOf<Alarm?>(null) }
-    var planning by remember { mutableStateOf(false) }
+    var planning by remember { mutableStateOf(planAndTrack) }
+    // 위젯에서 왔으면, 추천에서 고른 알람을 저장할 때 수면 측정도 같이 시작한다.
+    var trackAfterSave by remember { mutableStateOf(planAndTrack) }
+    var napping by remember { mutableStateOf(false) }
     val scheduleFailed = stringResource(R.string.schedule_failed)
 
     // "다음 알람까지 남은 시간"을 30초마다 갱신.
@@ -104,7 +109,9 @@ fun AlarmListScreen(
             }
         },
     ) { innerPadding ->
-        val list = alarms
+        // 낮잠은 목록에 섞지 않고 위에 따로 보여 준다. 울리고 꺼진 낮잠은 숨긴다.
+        val list = alarms?.filterNot { it.isNap }
+        val nap = alarms?.firstOrNull { it.isNap && it.enabled }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -113,13 +120,19 @@ fun AlarmListScreen(
         ) {
             item {
                 Row(verticalAlignment = Alignment.Top) {
-                    Box(Modifier.weight(1f)) { NextAlarmSummary(list.orEmpty(), nowMillis) }
+                    Box(Modifier.weight(1f)) { NextAlarmSummary(alarms.orEmpty(), nowMillis) }
                     TextButton(onClick = onOpenSettings, modifier = Modifier.padding(top = 16.dp)) {
                         Text("설정", color = AppColors.textSecondary)
                     }
                 }
             }
             item { Box(Modifier.padding(bottom = 16.dp)) { top() } }
+            if (nap != null) {
+                item(key = "nap") {
+                    HorizontalDivider(color = AppColors.divider)
+                    NapRow(nap, is24Hour, onCancel = { scope.launch { repository.delete(nap) } })
+                }
+            }
             if (list != null && list.isEmpty()) {
                 item {
                     HorizontalDivider(color = AppColors.divider)
@@ -153,6 +166,9 @@ fun AlarmListScreen(
                 ) {
                     Text("수면 주기로 기상 시각 정하기 →")
                 }
+                TextButton(onClick = { napping = true }) {
+                    Text("낮잠 자기 →")
+                }
             }
             // 마지막 줄이 + 버튼에 가리지 않도록 여백.
             item { Box(Modifier.padding(bottom = 88.dp)) }
@@ -166,17 +182,38 @@ fun AlarmListScreen(
                 // 바로 저장하지 않고 편집 창을 열어 반복·이름을 확인한 뒤 저장하게 한다.
                 editing = Alarm(hour = hour, minute = minute)
             },
-            onDismiss = { planning = false },
+            onDismiss = {
+                planning = false
+                trackAfterSave = false
+            },
+        )
+    }
+
+    if (napping) {
+        NapDialog(
+            onPick = { minutes ->
+                napping = false
+                scope.launch { announce(repository.startNap(minutes)) }
+            },
+            onDismiss = { napping = false },
         )
     }
 
     editing?.let { target ->
         AlarmEditDialog(
             initial = target,
-            onDismiss = { editing = null },
+            onDismiss = {
+                editing = null
+                trackAfterSave = false
+            },
             onSave = { alarm ->
                 editing = null
-                scope.launch { announce(repository.save(alarm)) }
+                scope.launch {
+                    val at = repository.save(alarm)
+                    if (trackAfterSave && at != null) SleepTrackingService.start(context)
+                    trackAfterSave = false
+                    announce(at)
+                }
             },
             onDelete = if (target.id == 0L) {
                 null
@@ -208,6 +245,27 @@ private fun NextAlarmSummary(alarms: List<Alarm>, nowMillis: Long) {
                 color = AppColors.textPrimary,
             )
         }
+    }
+}
+
+@Composable
+private fun NapRow(nap: Alarm, is24Hour: Boolean, onCancel: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("낮잠 중", fontSize = 14.sp, color = AppColors.accent)
+            Text(
+                "${AlarmFormat.time(nap.hour, nap.minute, is24Hour)}에 깨워요",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Light,
+                color = AppColors.textPrimary,
+            )
+        }
+        TextButton(onClick = onCancel) { Text("취소", color = AppColors.textSecondary) }
     }
 }
 

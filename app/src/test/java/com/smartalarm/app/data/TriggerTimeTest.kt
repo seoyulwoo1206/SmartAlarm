@@ -35,4 +35,24 @@ class TriggerTimeTest {
         val expected = now.withHour(7).toInstant().toEpochMilli()
         assertEquals(expected, AlarmRepository.triggerTimeOf(alarm.copy(snoozedUntil = old), now))
     }
+
+    @Test
+    fun `낮잠은 정해진 정확한 시각`() {
+        val nap = Alarm(hour = 6, minute = 20, napAtMillis = nowMillis + 20 * 60_000 + 30_000)
+        assertEquals(nap.napAtMillis, AlarmRepository.triggerTimeOf(nap, now))
+    }
+
+    @Test
+    fun `폰이 꺼져서 조금 놓친 낮잠은 바로 울린다`() {
+        val nap = Alarm(hour = 5, minute = 50, napAtMillis = nowMillis - 10 * 60_000)
+        assertEquals(nowMillis + 5_000, AlarmRepository.triggerTimeOf(nap, now))
+        assertEquals(false, AlarmRepository.isStaleNap(nap, nowMillis))
+    }
+
+    @Test
+    fun `오래전에 놓친 낮잠은 다음 날 울리지 않고 버린다`() {
+        val nap = Alarm(hour = 3, minute = 0, napAtMillis = nowMillis - 3 * 60 * 60_000)
+        assertEquals(true, AlarmRepository.isStaleNap(nap, nowMillis))
+        assertEquals(false, AlarmRepository.isStaleNap(alarm, nowMillis))
+    }
 }

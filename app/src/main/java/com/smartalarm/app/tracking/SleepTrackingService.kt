@@ -29,6 +29,7 @@ import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
 import com.smartalarm.app.sleep.SmartWake
+import com.smartalarm.app.widget.SleepWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -115,6 +116,8 @@ class SleepTrackingService : Service(), SensorEventListener {
             smartWakeSpikes = settings.smartWakeSpikes
             sessionId = repository.startSession(accumulator.spikeThreshold)
             _state.value = TrackingInfo(sessionId, System.currentTimeMillis())
+            SleepWidget.refresh(this@SleepTrackingService)
+            SleepReminder.dismiss(this@SleepTrackingService)
             val thread = HandlerThread("SleepSensor").also { it.start() }
             sensorThread = thread
             sensorManager.registerListener(
@@ -179,6 +182,7 @@ class SleepTrackingService : Service(), SensorEventListener {
             wakeLock = null
             sessionId = -1L
             _state.value = null
+            SleepWidget.refresh(this@SleepTrackingService)
             ServiceCompat.stopForeground(this@SleepTrackingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -189,6 +193,7 @@ class SleepTrackingService : Service(), SensorEventListener {
         sensorThread?.quitSafely()
         wakeLock?.let { if (it.isHeld) it.release() }
         _state.value = null
+        SleepWidget.refresh(this)
         scope.cancel()
         super.onDestroy()
     }

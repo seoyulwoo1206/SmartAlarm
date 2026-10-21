@@ -38,6 +38,26 @@
             </intent-filter>
         </activity>
 
+        <!-- 위젯 버튼: 화면 없이 측정을 시작하거나 앱을 연다. 최근 앱 목록에 남지 않는다. -->
+        <activity
+            android:name=".widget.WidgetActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.SmartAlarm.Invisible" />
+
+        <receiver
+            android:name=".widget.SleepWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sleep_widget_info" />
+        </receiver>
+
         <!--
             directBootAware: 재부팅 후 아직 잠금을 풀지 않은 상태에서도 동작해야 하는 부분.
             (예: 새벽에 폰이 자동 재시작돼도 아침 알람이 울려야 한다)
@@ -83,6 +103,12 @@
             android:name=".tracking.SleepTrackingService"
             android:exported="false"
             android:foregroundServiceType="health" />
+
+        <!-- 충전기를 꽂으면 "수면 측정 시작할까요?" 알림 (JobScheduler가 실행). -->
+        <service
+            android:name=".tracking.SleepReminderJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 
 </manifest>

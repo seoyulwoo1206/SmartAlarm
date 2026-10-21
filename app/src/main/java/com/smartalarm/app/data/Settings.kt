@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -29,6 +30,8 @@ data class AppSettings(
     /** 소리가 최대까지 커지는 데 걸리는 시간(초). 0이면 바로 최대. */
     val rampSeconds: Int = 30,
     val fallAsleepMinutes: Int = SleepCycle.FALL_ASLEEP_MINUTES,
+    /** 자기 전에 충전기를 꽂으면 "측정 시작할까요?" 알림. */
+    val chargeReminder: Boolean = true,
 )
 
 /**
@@ -59,6 +62,7 @@ class SettingsRepository(context: Context) {
             prefs[SNOOZE_MINUTES] = next.snoozeMinutes
             prefs[RAMP_SECONDS] = next.rampSeconds
             prefs[FALL_ASLEEP_MINUTES] = next.fallAsleepMinutes
+            prefs[CHARGE_REMINDER] = next.chargeReminder
         }
     }
 
@@ -70,6 +74,7 @@ class SettingsRepository(context: Context) {
             snoozeMinutes = this[SNOOZE_MINUTES] ?: d.snoozeMinutes,
             rampSeconds = this[RAMP_SECONDS] ?: d.rampSeconds,
             fallAsleepMinutes = this[FALL_ASLEEP_MINUTES] ?: d.fallAsleepMinutes,
+            chargeReminder = this[CHARGE_REMINDER] ?: d.chargeReminder,
         )
     }
 
@@ -80,6 +85,7 @@ class SettingsRepository(context: Context) {
         private val SNOOZE_MINUTES = intPreferencesKey("snooze_minutes")
         private val RAMP_SECONDS = intPreferencesKey("ramp_seconds")
         private val FALL_ASLEEP_MINUTES = intPreferencesKey("fall_asleep_minutes")
+        private val CHARGE_REMINDER = booleanPreferencesKey("charge_reminder")
 
         // DataStore는 파일 하나당 앱 전체에서 하나만 만들어야 한다.
         @Volatile

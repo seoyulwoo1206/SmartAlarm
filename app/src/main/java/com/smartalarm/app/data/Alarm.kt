@@ -19,4 +19,11 @@ data class Alarm(
     /** 스마트 알람 기상 구간(분). 0이면 꺼짐 = 정해진 시각에만 울린다. */
     @ColumnInfo(defaultValue = "0")
     val smartWindowMinutes: Int = 0,
-)
+    /**
+     * 낮잠 알람이면 울릴 정확한 시각(epoch ms), 일반 알람이면 null.
+     * 낮잠은 날짜까지 정해져 있어서, 놓쳤다고 다음 날 같은 시각에 울리면 안 된다.
+     */
+    val napAtMillis: Long? = null,
+) {
+    val isNap: Boolean get() = napAtMillis != null
+}
