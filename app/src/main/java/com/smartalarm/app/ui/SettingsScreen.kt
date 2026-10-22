@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.sleep.Calibration
+import com.smartalarm.app.sleep.SleepCycle
 import com.smartalarm.app.ui.theme.AppColors
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -148,13 +149,15 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item {
                 Section(
-                    title = "충전기를 꽂으면 측정 알림",
-                    help = "알람 10시간 전부터 충전기를 꽂으면 \"수면 측정 시작할까요?\" 알림을 띄워요. 소리·진동은 없어요.",
+                    title = "자기 전 측정 알림",
+                    help = "알람 10시간 전부터 충전기를 꽂을 때, 또는 추천 취침 시각(알람 " +
+                        "${AlarmFormat.duration(s.fallAsleepMinutes + SleepCycle.CYCLE_MINUTES * SleepCycle.RECOMMENDED_CYCLES)} 전)에 " +
+                        "\"수면 측정 시작할까요?\" 알림을 한 번 띄워요. 소리·진동은 없어요.",
                 ) {
                     Switch(
-                        checked = s.chargeReminder,
-                        onCheckedChange = { v -> update { it.copy(chargeReminder = v) } },
-                        modifier = Modifier.semantics { contentDescription = "충전기를 꽂으면 측정 알림" },
+                        checked = s.sleepReminder,
+                        onCheckedChange = { v -> update { it.copy(sleepReminder = v) } },
+                        modifier = Modifier.semantics { contentDescription = "자기 전 측정 알림" },
                     )
                 }
             }

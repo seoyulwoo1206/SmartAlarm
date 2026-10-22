@@ -1,5 +1,6 @@
 package com.smartalarm.app.tracking
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +23,14 @@ class SleepReminderTest {
     @Test
     fun `이미 측정 중이면 알리지 않는다`() {
         assertFalse(SleepReminder.shouldRemind(now, now + 8 * hour, tracking = true, remindedFor = 0))
+    }
+
+    @Test
+    fun `추천 취침 시각은 알람에서 잠드는 시간과 5주기를 뺀 시각`() {
+        val alarm = now + 9 * hour
+        // 15분 + 90분 × 5 = 7시간 45분 전
+        assertEquals(alarm - (7 * hour + 45 * 60_000L), SleepReminder.bedtimeFor(alarm, 15))
+        assertEquals(alarm - (7 * hour + 30 * 60_000L) - 5 * 60_000L, SleepReminder.bedtimeFor(alarm, 5))
     }
 
     @Test

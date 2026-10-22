@@ -17,6 +17,7 @@ import com.smartalarm.app.MainActivity
 import com.smartalarm.app.R
 import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.data.SettingsRepository
+import com.smartalarm.app.sleep.SleepCycle
 import com.smartalarm.app.ui.AlarmFormat
 import com.smartalarm.app.widget.WidgetActionActivity
 import kotlinx.coroutines.CoroutineScope
@@ -24,16 +25,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+/** 알림을 띄운 계기. */
+enum class ReminderReason { CHARGING, BEDTIME }
+
 /**
- * 자기 전에 충전기를 꽂으면 "수면 측정 시작할까요?" 조용한 알림을 띄운다.
- * 취침 시각이 매일 달라서 시각 대신 충전을 신호로 쓴다.
+ * 자기 전에 "수면 측정 시작할까요?" 조용한 알림을 띄운다. 계기는 둘 중 먼저 오는 것:
+ * - 충전기를 꽂을 때: 취침 시각이 매일 달라서 시각 대신 충전을 신호로 쓴다.
+ *   저녁에 공부하며 충전할 때 뜨지 않게, 다음 알람 [WINDOW_MS] 전부터만.
+ * - 추천 취침 시각(알람 - 잠드는 시간 - 90분 × 5주기): 충전기를 안 꽂고 자는 날을 위해.
  *
- * 앱이 꺼져 있어도 충전을 알아채도록 안드로이드 JobScheduler에 "충전 중일 때 실행"으로 맡겨 둔다.
- * 저녁에 공부하며 충전할 때 뜨지 않게, 다음 알람 [WINDOW_MS] 전부터만 실행되게 한다.
+ * 앱이 꺼져 있어도 동작하도록 둘 다 안드로이드 JobScheduler에 맡겨 둔다. 같은 알람에는 한 번만 알린다.
  */
 object SleepReminder {
     private const val TAG = "SleepReminder"
-    private const val JOB_ID = 7001
+    private const val CHARGING_JOB_ID = 7001
+    private const val BEDTIME_JOB_ID = 7002
+
+    /** 추천 취침 시각 작업은 기기가 조금 늦게 실행해도 이 시간 안에는 실행되게 한다. */
+    private const val BEDTIME_JOB_SLACK_MS = 10 * 60_000L
     private const val CHANNEL_ID = "sleep_reminder"
     private const val NOTIFICATION_ID = 2002
     private const val PREFS = "sleep_reminder"
@@ -44,7 +53,7 @@ object SleepReminder {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 다음 알람에 맞춰 충전 감지 작업을 다시 맡긴다. 알람이 바뀔 때마다 부른다. 예외를 내지 않는다. */
+    /** 다음 알람에 맞춰 두 작업을 다시 맡긴다. 알람이 바뀔 때마다 부른다. 예외를 내지 않는다. */
     fun schedule(context: Context) {
         val app = context.applicationContext
         scope.launch {
@@ -52,19 +61,44 @@ object SleepReminder {
                 val jobs = app.getSystemService(JobScheduler::class.java)
                 val next = AlarmRepository(app).nextAlarm()
                 if (next == null) {
-                    jobs.cancel(JOB_ID)
+                    jobs.cancel(CHARGING_JOB_ID)
+                    jobs.cancel(BEDTIME_JOB_ID)
                     return@runCatching
                 }
-                val delay = (next.second - WINDOW_MS - System.currentTimeMillis()).coerceAtLeast(0)
-                val job = JobInfo.Builder(JOB_ID, ComponentName(app, SleepReminderJob::class.java))
-                    .setRequiresCharging(true)
-                    .setMinimumLatency(delay)
-                    .setPersisted(true)
-                    .build()
-                jobs.schedule(job)
-            }.onFailure { Log.w(TAG, "충전 알림 예약 실패", it) }
+                val now = System.currentTimeMillis()
+                val component = ComponentName(app, SleepReminderJob::class.java)
+                jobs.schedule(
+                    JobInfo.Builder(CHARGING_JOB_ID, component)
+                        .setRequiresCharging(true)
+                        .setMinimumLatency((next.second - WINDOW_MS - now).coerceAtLeast(0))
+                        .setPersisted(true)
+                        .build(),
+                )
+                val fallAsleep = SettingsRepository(app).getQuickly().fallAsleepMinutes
+                val bedtime = bedtimeFor(next.second, fallAsleep)
+                if (bedtime > now) {
+                    val delay = bedtime - now
+                    jobs.schedule(
+                        JobInfo.Builder(BEDTIME_JOB_ID, component)
+                            .setMinimumLatency(delay)
+                            .setOverrideDeadline(delay + BEDTIME_JOB_SLACK_MS)
+                            .setPersisted(true)
+                            .build(),
+                    )
+                } else {
+                    // 추천 취침 시각이 이미 지났다(늦게 알람을 맞춘 경우). 충전 알림만 남긴다.
+                    jobs.cancel(BEDTIME_JOB_ID)
+                }
+            }.onFailure { Log.w(TAG, "측정 알림 예약 실패", it) }
         }
     }
+
+    /** 추천 취침 시각: 알람에서 잠드는 시간과 추천 주기 수(5 × 90분)를 뺀 시각. */
+    internal fun bedtimeFor(alarmAt: Long, fallAsleepMinutes: Int): Long =
+        alarmAt - (fallAsleepMinutes + SleepCycle.CYCLE_MINUTES * SleepCycle.RECOMMENDED_CYCLES) * 60_000L
+
+    internal fun reasonOf(jobId: Int): ReminderReason =
+        if (jobId == BEDTIME_JOB_ID) ReminderReason.BEDTIME else ReminderReason.CHARGING
 
     /** 측정을 시작했으면 알림은 필요 없다. */
     fun dismiss(context: Context) {
@@ -82,25 +116,25 @@ object SleepReminder {
             nextAlarmAt - nowMillis <= WINDOW_MS &&
             nextAlarmAt != remindedFor
 
-    /** 충전 중 작업이 실행됐을 때: 조건이 맞으면 알림을 띄운다. */
-    internal suspend fun remindIfNeeded(context: Context) {
-        if (!SettingsRepository(context).getQuickly().chargeReminder) return
+    /** 작업이 실행됐을 때: 조건이 맞으면 알림을 띄운다. */
+    internal suspend fun remindIfNeeded(context: Context, reason: ReminderReason) {
+        if (!SettingsRepository(context).getQuickly().sleepReminder) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val next = AlarmRepository(context).nextAlarm()?.second
         val now = System.currentTimeMillis()
         val tracking = SleepTrackingService.state.value != null
         if (!shouldRemind(now, next, tracking, prefs.getLong(KEY_REMINDED_FOR, 0))) return
         prefs.edit().putLong(KEY_REMINDED_FOR, next!!).apply()
-        show(context, next, now)
-        Log.i(TAG, "충전 감지: 측정 시작 알림")
+        show(context, next, now, reason)
+        Log.i(TAG, "측정 시작 알림: $reason")
     }
 
-    private fun show(context: Context, alarmAt: Long, now: Long) {
+    private fun show(context: Context, alarmAt: Long, now: Long, reason: ReminderReason) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "수면 측정 알림", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "자기 전에 충전기를 꽂으면 측정을 시작할지 물어봐요 (소리·진동 없음)"
+                    description = "충전기를 꽂을 때나 추천 취침 시각에 측정을 시작할지 물어봐요 (소리·진동 없음)"
                 },
             )
         }
@@ -120,8 +154,18 @@ object SleepReminder {
         val at = AlarmFormat.dayAndTime(alarmAt, now, DateFormat.is24HourFormat(context))
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_alarm)
-            .setContentTitle("자기 전에 수면 측정을 시작할까요?")
-            .setContentText("$at 알람 · 측정해야 스마트 알람과 수면 기록이 동작해요")
+            .setContentTitle(
+                when (reason) {
+                    ReminderReason.CHARGING -> "자기 전에 수면 측정을 시작할까요?"
+                    ReminderReason.BEDTIME -> "잘 시간이에요 · 수면 측정을 시작할까요?"
+                },
+            )
+            .setContentText(
+                when (reason) {
+                    ReminderReason.CHARGING -> "$at 알람 · 측정해야 스마트 알람과 수면 기록이 동작해요"
+                    ReminderReason.BEDTIME -> "$at 알람에 맞춘 추천 취침 시각(5주기)이에요"
+                },
+            )
             .setSilent(true)
             .setAutoCancel(true)
             .setContentIntent(open)
@@ -133,14 +177,14 @@ object SleepReminder {
     }
 }
 
-/** JobScheduler가 충전 중일 때 실행하는 작업. */
+/** JobScheduler가 실행하는 작업(충전 중 / 추천 취침 시각). */
 class SleepReminderJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onStartJob(params: JobParameters): Boolean {
         scope.launch {
             try {
-                SleepReminder.remindIfNeeded(applicationContext)
+                SleepReminder.remindIfNeeded(applicationContext, SleepReminder.reasonOf(params.jobId))
             } finally {
                 jobFinished(params, false)
             }

@@ -30,8 +30,8 @@ data class AppSettings(
     /** 소리가 최대까지 커지는 데 걸리는 시간(초). 0이면 바로 최대. */
     val rampSeconds: Int = 30,
     val fallAsleepMinutes: Int = SleepCycle.FALL_ASLEEP_MINUTES,
-    /** 자기 전에 충전기를 꽂으면 "측정 시작할까요?" 알림. */
-    val chargeReminder: Boolean = true,
+    /** 자기 전(충전기를 꽂을 때 / 추천 취침 시각)에 "측정 시작할까요?" 알림. */
+    val sleepReminder: Boolean = true,
     /** 알람을 끈 뒤 "일어났어요?" 확인, 답이 없으면 다시 울림. */
     val wakeCheck: Boolean = true,
 )
@@ -64,7 +64,7 @@ class SettingsRepository(context: Context) {
             prefs[SNOOZE_MINUTES] = next.snoozeMinutes
             prefs[RAMP_SECONDS] = next.rampSeconds
             prefs[FALL_ASLEEP_MINUTES] = next.fallAsleepMinutes
-            prefs[CHARGE_REMINDER] = next.chargeReminder
+            prefs[SLEEP_REMINDER] = next.sleepReminder
             prefs[WAKE_CHECK] = next.wakeCheck
         }
     }
@@ -77,7 +77,7 @@ class SettingsRepository(context: Context) {
             snoozeMinutes = this[SNOOZE_MINUTES] ?: d.snoozeMinutes,
             rampSeconds = this[RAMP_SECONDS] ?: d.rampSeconds,
             fallAsleepMinutes = this[FALL_ASLEEP_MINUTES] ?: d.fallAsleepMinutes,
-            chargeReminder = this[CHARGE_REMINDER] ?: d.chargeReminder,
+            sleepReminder = this[SLEEP_REMINDER] ?: d.sleepReminder,
             wakeCheck = this[WAKE_CHECK] ?: d.wakeCheck,
         )
     }
@@ -89,7 +89,7 @@ class SettingsRepository(context: Context) {
         private val SNOOZE_MINUTES = intPreferencesKey("snooze_minutes")
         private val RAMP_SECONDS = intPreferencesKey("ramp_seconds")
         private val FALL_ASLEEP_MINUTES = intPreferencesKey("fall_asleep_minutes")
-        private val CHARGE_REMINDER = booleanPreferencesKey("charge_reminder")
+        private val SLEEP_REMINDER = booleanPreferencesKey("charge_reminder")
         private val WAKE_CHECK = booleanPreferencesKey("wake_check")
 
         // DataStore는 파일 하나당 앱 전체에서 하나만 만들어야 한다.
