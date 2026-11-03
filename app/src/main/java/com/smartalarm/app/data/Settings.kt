@@ -56,6 +56,18 @@ class SettingsRepository(context: Context) {
     suspend fun getQuickly(timeoutMillis: Long = 500): AppSettings =
         withTimeoutOrNull(timeoutMillis) { get() } ?: AppSettings()
 
+    /**
+     * 첫 실행 사용법 안내를 봤는지. "처음 값으로 되돌리기"에 휩쓸리지 않게 [AppSettings]와 따로 둔다.
+     * 읽기에 실패하면 본 것으로 친다(안내가 계속 뜨는 것보다 낫다).
+     */
+    val onboardingDone: Flow<Boolean> = store.data
+        .catch { emit(emptyPreferences()) }
+        .map { it[ONBOARDING_DONE] ?: false }
+
+    suspend fun setOnboardingDone(done: Boolean) {
+        store.edit { it[ONBOARDING_DONE] = done }
+    }
+
     suspend fun update(change: (AppSettings) -> AppSettings) {
         store.edit { prefs ->
             val next = change(prefs.toSettings())
@@ -91,6 +103,7 @@ class SettingsRepository(context: Context) {
         private val FALL_ASLEEP_MINUTES = intPreferencesKey("fall_asleep_minutes")
         private val SLEEP_REMINDER = booleanPreferencesKey("charge_reminder")
         private val WAKE_CHECK = booleanPreferencesKey("wake_check")
+        private val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
 
         // DataStore는 파일 하나당 앱 전체에서 하나만 만들어야 한다.
         @Volatile

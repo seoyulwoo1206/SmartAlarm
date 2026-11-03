@@ -7,14 +7,17 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.smartalarm.app.data.AlarmRepository
+import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.ui.AlarmListScreen
+import com.smartalarm.app.ui.OnboardingScreen
 import com.smartalarm.app.ui.PermissionCard
 import com.smartalarm.app.ui.SettingsScreen
 import com.smartalarm.app.ui.SleepHistoryScreen
@@ -31,6 +34,7 @@ private sealed interface Screen {
     data class SleepNight(val sessionId: Long) : Screen
     data object Weekly : Screen
     data object Settings : Screen
+    data object Guide : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -50,15 +54,25 @@ class MainActivity : ComponentActivity() {
                 val alarms = remember { AlarmRepository(this) }
                 val sleep = remember { SleepRepository(this) }
                 var screen by remember { mutableStateOf<Screen>(Screen.Alarms) }
+                val settings = remember { SettingsRepository(this) }
+                // 처음 실행이면 사용법 안내부터. 읽는 동안(null)은 빈 화면으로 기다린다.
+                val onboardingDone by remember { settings.onboardingDone }.collectAsState(initial = null)
                 // 위젯에서 "알람 없음" 상태로 눌렀을 때: 수면 주기 추천을 열고, 알람을 저장하면 측정도 시작.
                 val planAndTrack = remember { intent.getBooleanExtra(EXTRA_PLAN_AND_TRACK, false) }
 
                 BackHandler(enabled = screen != Screen.Alarms) {
                     screen = when (screen) {
                         is Screen.SleepNight, Screen.Weekly -> Screen.SleepHistory
+                        Screen.Guide -> Screen.Settings
                         else -> Screen.Alarms
                     }
                 }
+
+                if (onboardingDone == false) {
+                    OnboardingScreen(onDone = { lifecycleScope.launch { settings.setOnboardingDone(true) } })
+                    return@SmartAlarmTheme
+                }
+                if (onboardingDone == null) return@SmartAlarmTheme
 
                 when (val s = screen) {
                     Screen.Alarms -> AlarmListScreen(
@@ -68,7 +82,11 @@ class MainActivity : ComponentActivity() {
                         onOpenSettings = { screen = Screen.Settings },
                         planAndTrack = planAndTrack,
                     )
-                    Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Alarms })
+                    Screen.Settings -> SettingsScreen(
+                        onBack = { screen = Screen.Alarms },
+                        onOpenGuide = { screen = Screen.Guide },
+                    )
+                    Screen.Guide -> OnboardingScreen(onDone = { screen = Screen.Settings })
                     Screen.SleepHistory -> SleepHistoryScreen(
                         sleep,
                         onOpen = { screen = Screen.SleepNight(it) },

@@ -135,6 +135,11 @@
   2분 안에 답이 없으면 같은 알람을 다시 울림(setAlarmClock). 다시 알림·10분 자동 종료 때는 확인 안 함.
   기분은 `SleepSession.mood`(sleep.db v2, `sleep/Mood.kt`)에 저장, 목록·밤별 화면에 표시하고 밤별 화면에서 고칠 수 있음.
   설정에서 끌 수 있음. 에뮬레이터 확인: 답하면 안 울림, 답 안 하면 정확히 5분 뒤 다시 울림, 설정 끄면 확인 안 함.
+- 사용법 안내 완료(2026-11-03, 사용자 요청): `ui/OnboardingScreen.kt` 5장(소개·알람·측정·아침·준비).
+  처음 실행 때 한 번(`SettingsRepository.onboardingDone`, "처음 값으로 되돌리기"와 별개), 설정 "사용법 다시 보기".
+- 실제 폰(갤럭시 S21) 설치 방법(2026-11-03): 패밀리 링크로 USB 디버깅 불가 → USB "파일 전송" 모드로
+  `assembleRelease` APK를 폰의 Download 폴더에 복사(PowerShell Shell.Application) → 폰 "내 파일"에서 설치.
+  Play 프로텍트 "기기 보호를 위해 앱 차단됨" → "무시하고 설치하기". 같은 키로 서명돼 덮어 설치하면 데이터 유지.
 - 개발용 즉시 울리기(debug 빌드만):
   `adb shell am broadcast -a com.smartalarm.app.debug.RING_NOW --el alarm_id 1 -n com.smartalarm.app/.debug.DebugSeedReceiver`
 - 에뮬레이터 화면 캡처가 검게 나올 때가 있음 → `uiautomator dump` 글자로 확인

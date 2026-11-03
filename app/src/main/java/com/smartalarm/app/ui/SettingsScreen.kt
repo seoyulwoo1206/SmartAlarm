@@ -50,7 +50,7 @@ private const val THRESHOLD_MAX = Calibration.MAX_THRESHOLD
 
 /** 판단 기준과 알람 동작을 조절하는 화면. 바꾸면 바로 저장된다. */
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenGuide: () -> Unit = {}) {
     val context = LocalContext.current
     val repo = remember { SettingsRepository(context) }
     val settingsFlow = remember { repo.settings }
@@ -167,6 +167,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     onClick = { update { AppSettings() } },
                     modifier = Modifier.padding(top = 16.dp),
                 ) { Text("처음 값으로 되돌리기", color = AppColors.textSecondary) }
+                TextButton(onClick = onOpenGuide) { Text("사용법 다시 보기", color = AppColors.accent) }
             }
         }
     }
