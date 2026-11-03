@@ -9,8 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.smartalarm.app.MainActivity
 import com.smartalarm.app.R
+import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.sleep.Mood
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +22,8 @@ import kotlinx.coroutines.launch
 /**
  * 다시 잠들기 방지(기상 확인).
  * 알람을 끄고 [ASK_AFTER_MS] 뒤 "일어났어요?" 알림 → [ANSWER_WITHIN_MS] 안에 아무 버튼도 안 누르면
- * 다시 잠든 것으로 보고 같은 알람을 한 번 더 울린다. 기분 버튼을 누르면 그날 수면 기록에 남긴다.
+ * 다시 잠든 것으로 보고 같은 알람을 **한 번만** 더 울린다. 기분 버튼을 누르면 그날 수면 기록에 남긴다.
+ * (2026-11-04 실제 폰에서 5분마다 끝없이 울린 버그: 다시 울린 알람을 끄면 또 확인했기 때문. 이제 한 번뿐)
  *
  * 다시 울리는 것도 알람이므로 정확한 알람(setAlarmClock)으로 예약한다.
  */
@@ -47,6 +50,14 @@ object WakeCheck {
         cancel(context)
         setAlarm(context, ACTION_ASK, System.currentTimeMillis() + ASK_AFTER_MS, alarmId, sessionId)
         Log.i(TAG, "기상 확인 예약: ${ASK_AFTER_MS / 60_000}분 뒤")
+    }
+
+    /** "일어났어요?" 알림을 띄울 수 있는지. 못 띄우면 답할 수 없어서 확인 자체를 하지 않는다. */
+    fun canAsk(context: Context): Boolean {
+        val notifications = NotificationManagerCompat.from(context)
+        if (!notifications.areNotificationsEnabled()) return false
+        val channel = notifications.getNotificationChannel(CHANNEL_ID)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     /** 기상 확인을 모두 취소한다(답했거나 새 알람이 울릴 때). */
@@ -125,9 +136,19 @@ class WakeCheckReceiver : BroadcastReceiver() {
         when (intent.action) {
             WakeCheck.ACTION_ASK -> WakeCheck.ask(context, alarmId, sessionId)
             WakeCheck.ACTION_TIMEOUT -> {
-                Log.i(TAG, "기상 확인 답 없음 → 다시 울림: id=$alarmId")
                 WakeCheck.cancel(context)
-                AlarmRingingService.start(context, alarmId, System.currentTimeMillis())
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        // 기다리는 사이 설정에서 껐으면 울리지 않는다.
+                        if (SettingsRepository(context).getQuickly().wakeCheck) {
+                            Log.i(TAG, "기상 확인 답 없음 → 한 번 더 울림: id=$alarmId")
+                            AlarmRingingService.start(context, alarmId, System.currentTimeMillis(), fromWakeCheck = true)
+                        }
+                    } finally {
+                        pending.finish()
+                    }
+                }
             }
             WakeCheck.ACTION_ANSWER -> {
                 WakeCheck.cancel(context)

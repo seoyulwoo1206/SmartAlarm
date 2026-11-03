@@ -85,6 +85,7 @@ class AlarmRingingService : Service() {
             ACTION_START -> startRinging(
                 intent.getLongExtra(EXTRA_ALARM_ID, -1L),
                 intent.getLongExtra(EXTRA_TARGET_AT, System.currentTimeMillis()),
+                intent.getBooleanExtra(EXTRA_FROM_WAKE_CHECK, false),
             )
             ACTION_SNOOZE -> snooze()
             // 사용자가 "끄기"를 누르면 일어난 것이므로 수면 측정도 끝낸다.
@@ -95,7 +96,7 @@ class AlarmRingingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startRinging(alarmId: Long, targetAtMillis: Long) {
+    private fun startRinging(alarmId: Long, targetAtMillis: Long, fromWakeCheck: Boolean) {
         // 이미 울리는 중이면 이전 소리를 정리하고 새 알람으로 바꾼다.
         releaseSoundAndVibration()
         // 기상 확인을 기다리던 중이면 지금 울리는 것으로 충분하다.
@@ -107,7 +108,15 @@ class AlarmRingingService : Service() {
         val now = System.currentTimeMillis()
         // 스마트 알람이 일찍 깨운 경우 몇 분 일찍인지(반올림, 1분 미만은 정시로 본다).
         val earlyMinutes = Math.round((targetAtMillis - now) / 60_000.0).toInt().coerceAtLeast(0)
-        RingingState.set(RingingAlarm(alarmId, now, earlyMinutes = earlyMinutes, snoozeMinutes = settings.snoozeMinutes))
+        RingingState.set(
+            RingingAlarm(
+                alarmId,
+                now,
+                earlyMinutes = earlyMinutes,
+                snoozeMinutes = settings.snoozeMinutes,
+                fromWakeCheck = fromWakeCheck,
+            ),
+        )
         scope.launch { applySettings(alarmId) }
         ensureChannel(this)
         ServiceCompat.startForeground(
@@ -174,7 +183,9 @@ class AlarmRingingService : Service() {
         wakeLock = null
         val ringing = RingingState.current.value
         val wasRinging = ringing != null
-        if (checkAwake && ringing != null && settings.wakeCheck) {
+        // 기상 확인으로 다시 울린 알람을 끈 것은 깨어 있다는 뜻이므로 또 확인하지 않는다.
+        // 알림을 띄울 수 없으면 "일어났어요?"를 물을 수 없으니 확인하지 않는다.
+        if (checkAwake && ringing != null && !ringing.fromWakeCheck && settings.wakeCheck && WakeCheck.canAsk(this)) {
             WakeCheck.schedule(this, ringing.alarmId, SleepTrackingService.state.value?.sessionId ?: -1)
         }
         RingingState.set(null)
@@ -321,6 +332,7 @@ class AlarmRingingService : Service() {
         private const val ACTION_SNOOZE = "com.smartalarm.app.action.SNOOZE"
         const val EXTRA_ALARM_ID = "alarm_id"
         private const val EXTRA_TARGET_AT = "target_at"
+        private const val EXTRA_FROM_WAKE_CHECK = "from_wake_check"
 
 
         /** 아무도 끄지 않으면 이 시간 뒤 자동으로 멈춘다. */
@@ -336,11 +348,12 @@ class AlarmRingingService : Service() {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        fun start(context: Context, alarmId: Long, targetAtMillis: Long) {
+        fun start(context: Context, alarmId: Long, targetAtMillis: Long, fromWakeCheck: Boolean = false) {
             val intent = Intent(context, AlarmRingingService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_ALARM_ID, alarmId)
                 .putExtra(EXTRA_TARGET_AT, targetAtMillis)
+                .putExtra(EXTRA_FROM_WAKE_CHECK, fromWakeCheck)
             ContextCompat.startForegroundService(context, intent)
         }
 

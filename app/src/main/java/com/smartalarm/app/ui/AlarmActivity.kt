@@ -60,6 +60,7 @@ class AlarmActivity : ComponentActivity() {
                 AlarmScreen(
                     label = ringing?.label.orEmpty(),
                     earlyMinutes = ringing?.earlyMinutes ?: 0,
+                    fromWakeCheck = ringing?.fromWakeCheck ?: false,
                     snoozeMinutes = ringing?.snoozeMinutes ?: 5,
                     onSnooze = { AlarmRingingService.snooze(this) },
                     onDismiss = { AlarmRingingService.dismiss(this) },
@@ -87,6 +88,7 @@ class AlarmActivity : ComponentActivity() {
 private fun AlarmScreen(
     label: String,
     earlyMinutes: Int,
+    fromWakeCheck: Boolean,
     snoozeMinutes: Int,
     onSnooze: () -> Unit,
     onDismiss: () -> Unit,
@@ -115,7 +117,14 @@ private fun AlarmScreen(
                 text = label.ifBlank { stringResource(R.string.alarm_screen_message) },
                 style = MaterialTheme.typography.titleMedium,
             )
-            if (earlyMinutes > 0) {
+            if (fromWakeCheck) {
+                Text(
+                    "다시 잠든 것 같아서 한 번 더 울려요",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else if (earlyMinutes > 0) {
                 Text(
                     "얕은 잠 같아서 ${earlyMinutes}분 일찍 깨웠어요",
                     style = MaterialTheme.typography.bodyMedium,
