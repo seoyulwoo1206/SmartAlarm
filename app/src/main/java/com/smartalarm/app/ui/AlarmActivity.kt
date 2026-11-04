@@ -3,6 +3,7 @@ package com.smartalarm.app.ui
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.text.format.DateFormat
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,7 +41,6 @@ import com.smartalarm.app.alarm.RingingState
 import com.smartalarm.app.ui.theme.SmartAlarmTheme
 import kotlinx.coroutines.delay
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 /** 잠금화면 위로 뜨는 알람 화면. */
 class AlarmActivity : ComponentActivity() {
@@ -109,7 +110,7 @@ private fun AlarmScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = now.format(DateTimeFormatter.ofPattern("HH:mm")),
+                text = AlarmFormat.time(now.hour, now.minute, DateFormat.is24HourFormat(LocalContext.current)),
                 fontSize = 80.sp,
                 fontWeight = FontWeight.Light,
             )

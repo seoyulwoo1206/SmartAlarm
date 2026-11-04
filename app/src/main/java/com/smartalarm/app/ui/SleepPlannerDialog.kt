@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.sleep.SleepCycle
+import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
@@ -59,7 +61,14 @@ private enum class PlanMode(val label: String) {
 fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
-    val now = remember { ZonedDateTime.now() }
+    // 창을 오래 열어 둬도 "지금" 기준 계산이 어긋나지 않게 30초마다 갱신.
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = ZonedDateTime.now()
+        }
+    }
     val settingsFlow = remember { SettingsRepository(context).settings }
     val fallAsleep = settingsFlow.collectAsState(AppSettings()).value.fallAsleepMinutes
     var mode by remember { mutableStateOf(PlanMode.WAKE_FROM_BEDTIME) }

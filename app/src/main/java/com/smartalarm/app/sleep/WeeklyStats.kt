@@ -47,19 +47,25 @@ object WeeklyStats {
             avgAsleepMinutes = asleep.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
             avgScore = scores.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
             avgBedtime = averageClockTime(mains.map { Instant.ofEpochMilli(it.startMillis).atZone(zone).toLocalTime() }),
-            avgWakeTime = averageClockTime(mains.map { Instant.ofEpochMilli(it.endMillis).atZone(zone).toLocalTime() }),
+            // 기상은 오전~낮 사이라 정오 기준이면 12:30 같은 늦잠이 섞일 때 평균이 새벽으로 튄다. 18시를 기준으로.
+            avgWakeTime = averageClockTime(
+                mains.map { Instant.ofEpochMilli(it.endMillis).atZone(zone).toLocalTime() },
+                pivotHour = 18,
+            ),
             nights = asleep.size,
         )
     }
 
     /**
      * 시각의 평균. 23:00과 01:00의 평균이 12:00이 아니라 00:00이 되도록,
-     * 정오를 기준(0)으로 바꿔서 평균을 낸 뒤 되돌린다. (취침·기상 모두 정오를 넘나들지 않는다고 본다)
+     * [pivotHour]시를 기준(0)으로 바꿔서 평균을 낸 뒤 되돌린다. 시각들이 기준 시각을 넘나들지 않아야 한다.
+     * 취침은 정오(12시), 기상은 18시를 기준으로 쓴다.
      */
-    fun averageClockTime(times: List<LocalTime>): LocalTime? {
+    fun averageClockTime(times: List<LocalTime>, pivotHour: Int = 12): LocalTime? {
         if (times.isEmpty()) return null
-        val fromNoon = times.map { t -> (t.toSecondOfDay() / 60 - 12 * 60 + 24 * 60) % (24 * 60) }
-        val avg = fromNoon.average().roundToInt()
-        return LocalTime.of(12, 0).plusMinutes(avg.toLong())
+        val pivot = pivotHour * 60
+        val fromPivot = times.map { t -> (t.toSecondOfDay() / 60 - pivot + 24 * 60) % (24 * 60) }
+        val avg = fromPivot.average().roundToInt()
+        return LocalTime.of(pivotHour, 0).plusMinutes(avg.toLong())
     }
 }

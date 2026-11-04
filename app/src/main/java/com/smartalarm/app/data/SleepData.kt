@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
@@ -65,7 +66,8 @@ interface SleepDao {
     @Query("SELECT * FROM sleep_sessions WHERE id = :id")
     suspend fun session(id: Long): SleepSession?
 
-    @Insert
+    /** 측정을 끝내는 순간 같은 칸이 두 번 들어와도 앱이 죽지 않게 무시한다. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertEpoch(epoch: MovementEpoch)
 
     @Insert

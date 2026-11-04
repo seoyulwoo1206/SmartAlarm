@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +60,7 @@ fun AlarmListScreen(
     bottom: @Composable () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     planAndTrack: Boolean = false,
+    onPlanAndTrackStarted: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
@@ -67,10 +69,17 @@ fun AlarmListScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var editing by remember { mutableStateOf<Alarm?>(null) }
-    var planning by remember { mutableStateOf(planAndTrack) }
+    var planning by rememberSaveable { mutableStateOf(false) }
     // 위젯에서 왔으면, 추천에서 고른 알람을 저장할 때 수면 측정도 같이 시작한다.
-    var trackAfterSave by remember { mutableStateOf(planAndTrack) }
-    var napping by remember { mutableStateOf(false) }
+    var trackAfterSave by rememberSaveable { mutableStateOf(false) }
+    var napping by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(planAndTrack) {
+        if (planAndTrack) {
+            planning = true
+            trackAfterSave = true
+            onPlanAndTrackStarted()
+        }
+    }
     val scheduleFailed = stringResource(R.string.schedule_failed)
 
     // "다음 알람까지 남은 시간"을 30초마다 갱신.
@@ -111,7 +120,9 @@ fun AlarmListScreen(
     ) { innerPadding ->
         // 낮잠은 목록에 섞지 않고 위에 따로 보여 준다. 울리고 꺼진 낮잠은 숨긴다.
         val list = alarms?.filterNot { it.isNap }
-        val nap = alarms?.firstOrNull { it.isNap && it.enabled }
+        val nap = alarms?.firstOrNull {
+            it.isNap && it.enabled && !AlarmRepository.isStaleNap(it, nowMillis)
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -230,7 +241,8 @@ fun AlarmListScreen(
 @Composable
 private fun NextAlarmSummary(alarms: List<Alarm>, nowMillis: Long) {
     val now = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault())
-    val next = alarms.filter { it.enabled }.minOfOrNull { AlarmRepository.triggerTimeOf(it, now) }
+    val next = alarms.filter { it.enabled && !AlarmRepository.isStaleNap(it, nowMillis) }
+        .minOfOrNull { AlarmRepository.triggerTimeOf(it, now) }
     Column(modifier = Modifier.padding(top = 24.dp, bottom = 24.dp)) {
         Text(
             text = if (next == null) "켜진 알람이 없어요" else "다음 알람까지",
@@ -259,7 +271,11 @@ private fun NapRow(nap: Alarm, is24Hour: Boolean, onCancel: () -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Text("낮잠 중", fontSize = 14.sp, color = AppColors.accent)
             Text(
-                "${AlarmFormat.time(nap.hour, nap.minute, is24Hour)}에 깨워요",
+                run {
+                    // 다시 알림 중이면 다시 울릴 시각을 보여 준다.
+                    val at = Instant.ofEpochMilli(nap.snoozedUntil ?: nap.napAtMillis ?: 0).atZone(ZoneId.systemDefault())
+                    "${AlarmFormat.time(at.hour, at.minute, is24Hour)}에 깨워요"
+                },
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Light,
                 color = AppColors.textPrimary,

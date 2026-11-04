@@ -13,8 +13,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +31,7 @@ import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.sleep.SleepCycle
 import com.smartalarm.app.ui.theme.AppColors
+import kotlinx.coroutines.delay
 import java.time.ZonedDateTime
 
 private data class NapOption(val minutes: Int, val title: String, val description: String)
@@ -36,7 +41,14 @@ private data class NapOption(val minutes: Int, val title: String, val descriptio
 fun NapDialog(onPick: (minutes: Int) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
-    val now = remember { ZonedDateTime.now() }
+    // 창을 오래 열어 둬도 "지금" 기준 계산이 어긋나지 않게 30초마다 갱신.
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = ZonedDateTime.now()
+        }
+    }
     val settingsFlow = remember { SettingsRepository(context).settings }
     val fallAsleep = settingsFlow.collectAsState(AppSettings()).value.fallAsleepMinutes
     val cycle = fallAsleep + SleepCycle.CYCLE_MINUTES

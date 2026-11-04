@@ -29,9 +29,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.SmartAlarm">
 
+        <!-- 누워서 쓰다 화면이 돌아가 편집 중인 내용이 사라지지 않게 세로로 고정. -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

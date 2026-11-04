@@ -14,6 +14,12 @@ object SmartWake {
     const val LIGHT_SLEEP_SPIKES = 3
     const val RECENT_EPOCHS = 2
 
+    /** 이보다 오래된 30초 칸은 "최근"으로 보지 않는다(센서가 멈췄다 돌아온 경우). */
+    const val RECENT_MAX_AGE_MS = 90_000L
+
+    /** 측정 시작 직후의 뒤척임(자리 잡기)은 얕은 잠이 아니므로, 이 시간 동안은 일찍 깨우지 않는다. */
+    const val MIN_TRACKED_MINUTES = 20
+
     fun inWindow(nowMillis: Long, targetMillis: Long, windowMinutes: Int): Boolean =
         windowMinutes > 0 &&
             nowMillis >= targetMillis - windowMinutes * 60_000L &&
@@ -22,6 +28,7 @@ object SmartWake {
     /**
      * @param recentSpikes 30초 칸마다의 뒤척임 수, 오래된 것부터.
      * @param minSpikes 얕은 잠으로 볼 최소 뒤척임(설정에서 조절).
+     * @param trackedMinutes 측정을 시작한 지 몇 분 됐는지.
      */
     fun shouldWake(
         recentSpikes: List<Int>,
@@ -29,7 +36,9 @@ object SmartWake {
         targetMillis: Long,
         windowMinutes: Int,
         minSpikes: Int = LIGHT_SLEEP_SPIKES,
+        trackedMinutes: Int = Int.MAX_VALUE,
     ): Boolean =
-        inWindow(nowMillis, targetMillis, windowMinutes) &&
+        trackedMinutes >= MIN_TRACKED_MINUTES &&
+            inWindow(nowMillis, targetMillis, windowMinutes) &&
             recentSpikes.takeLast(RECENT_EPOCHS).sum() >= minSpikes
 }

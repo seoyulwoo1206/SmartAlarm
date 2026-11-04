@@ -1,5 +1,6 @@
 package com.smartalarm.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,11 +12,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.smartalarm.app.alarm.RingingState
 import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.data.SleepRepository
+import com.smartalarm.app.ui.AlarmActivity
 import com.smartalarm.app.ui.AlarmListScreen
 import com.smartalarm.app.ui.OnboardingScreen
 import com.smartalarm.app.ui.PermissionCard
@@ -58,7 +62,10 @@ class MainActivity : ComponentActivity() {
                 // 처음 실행이면 사용법 안내부터. 읽는 동안(null)은 빈 화면으로 기다린다.
                 val onboardingDone by remember { settings.onboardingDone }.collectAsState(initial = null)
                 // 위젯에서 "알람 없음" 상태로 눌렀을 때: 수면 주기 추천을 열고, 알람을 저장하면 측정도 시작.
-                val planAndTrack = remember { intent.getBooleanExtra(EXTRA_PLAN_AND_TRACK, false) }
+                // 한 번만 쓴다: 화면을 오가거나 다시 만들어져도 또 뜨지 않게.
+                var planAndTrack by rememberSaveable {
+                    mutableStateOf(savedInstanceState == null && intent.getBooleanExtra(EXTRA_PLAN_AND_TRACK, false))
+                }
 
                 BackHandler(enabled = screen != Screen.Alarms) {
                     screen = when (screen) {
@@ -81,6 +88,7 @@ class MainActivity : ComponentActivity() {
                         bottom = { SleepTrackingCard(onOpenHistory = { screen = Screen.SleepHistory }) },
                         onOpenSettings = { screen = Screen.Settings },
                         planAndTrack = planAndTrack,
+                        onPlanAndTrackStarted = { planAndTrack = false },
                     )
                     Screen.Settings -> SettingsScreen(
                         onBack = { screen = Screen.Alarms },
@@ -101,6 +109,14 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 알림이 막혀 알람 화면이 뜨지 않았어도, 앱을 열면 알람 화면에서 끌 수 있게.
+        if (RingingState.current.value != null) {
+            startActivity(Intent(this, AlarmActivity::class.java))
         }
     }
 

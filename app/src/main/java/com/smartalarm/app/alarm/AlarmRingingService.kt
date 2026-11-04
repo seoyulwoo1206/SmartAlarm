@@ -57,7 +57,7 @@ class AlarmRingingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable {
         Log.w(TAG, "${AUTO_STOP_MS / 60_000}분 동안 끄지 않아 자동으로 멈춤")
-        stopRinging()
+        stopRinging(endSleepTracking = true)
     }
     /** 점점 커지는 소리: 15%에서 시작해 설정한 시간 동안 최대까지. 0초면 바로 최대. */
     private fun rampVolume(step: Int): Float =
@@ -137,7 +137,7 @@ class AlarmRingingService : Service() {
         Log.i(TAG, "울림 시작: id=$alarmId")
 
         // 소리부터 낸 다음, 다음 회차 예약과 이름 표시를 처리한다.
-        scope.launch {
+        persistScope.launch {
             val alarm = repository.onFired(alarmId, targetAtMillis) ?: return@launch
             val current = RingingState.current.value
             if (current?.alarmId == alarmId && alarm.label.isNotBlank()) {
@@ -168,10 +168,14 @@ class AlarmRingingService : Service() {
         }
         // 소리는 바로 끄고, 저장이 끝난 뒤 서비스를 종료한다.
         releaseSoundAndVibration()
-        scope.launch {
-            repository.snooze(ringing.alarmId, settings.snoozeMinutes)
-            Log.i(TAG, "다시 알림: ${settings.snoozeMinutes}분 뒤 id=${ringing.alarmId}")
-            stopRinging()
+        val minutes = settings.snoozeMinutes
+        persistScope.launch {
+            repository.snooze(ringing.alarmId, minutes)
+            Log.i(TAG, "다시 알림: ${minutes}분 뒤 id=${ringing.alarmId}")
+            // 저장하는 사이 다른 알람이 울리기 시작했으면 그 알람은 끄지 않는다.
+            launch(Dispatchers.Main) {
+                if (RingingState.current.value?.startedAtMillis == ringing.startedAtMillis) stopRinging()
+            }
         }
     }
 
@@ -341,6 +345,9 @@ class AlarmRingingService : Service() {
         private const val EXTRA_TARGET_AT = "target_at"
         private const val EXTRA_FROM_WAKE_CHECK = "from_wake_check"
 
+
+        /** 서비스가 끝나도 마저 해야 하는 저장(다음 회차 예약, 다시 알림). */
+        private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         /** 아무도 끄지 않으면 이 시간 뒤 자동으로 멈춘다. */
         private const val AUTO_STOP_MS = 10 * 60_000L

@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,7 +58,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGuide: () -> Unit = {}) {
     val settings by settingsFlow.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     fun update(change: (AppSettings) -> AppSettings) = scope.launch { repo.update(change) }
-    var calibrating by remember { mutableStateOf(false) }
+    var calibrating by rememberSaveable { mutableStateOf(false) }
 
     if (calibrating) {
         CalibrationDialog(

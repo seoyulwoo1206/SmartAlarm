@@ -37,6 +37,21 @@ class TriggerTimeTest {
     }
 
     @Test
+    fun `스마트 알람이 일찍 깨운 회차는 다시 예약해도 건너뛴다`() {
+        // 06:00 현재, 07:00 회차는 이미 06:40에 울려서 07:30까지 울리지 않게 기록돼 있다.
+        val done = now.withHour(7).withMinute(30).toInstant().toEpochMilli()
+        val expected = now.plusDays(1).withHour(7).toInstant().toEpochMilli() // 다음 평일(화→수) 07:00
+        assertEquals(expected, AlarmRepository.triggerTimeOf(alarm.copy(doneUntilMillis = done), now))
+    }
+
+    @Test
+    fun `지난 기록은 다음 회차에 영향이 없다`() {
+        val old = nowMillis - 20 * 60 * 60_000
+        val expected = now.withHour(7).toInstant().toEpochMilli()
+        assertEquals(expected, AlarmRepository.triggerTimeOf(alarm.copy(doneUntilMillis = old), now))
+    }
+
+    @Test
     fun `낮잠은 정해진 정확한 시각`() {
         val nap = Alarm(hour = 6, minute = 20, napAtMillis = nowMillis + 20 * 60_000 + 30_000)
         assertEquals(nap.napAtMillis, AlarmRepository.triggerTimeOf(nap, now))
@@ -47,6 +62,14 @@ class TriggerTimeTest {
         val nap = Alarm(hour = 5, minute = 50, napAtMillis = nowMillis - 10 * 60_000)
         assertEquals(nowMillis + 5_000, AlarmRepository.triggerTimeOf(nap, now))
         assertEquals(false, AlarmRepository.isStaleNap(nap, nowMillis))
+    }
+
+    @Test
+    fun `다시 알림 중인 낮잠도 다시 알림 시각을 오래 놓쳤으면 버린다`() {
+        val nap = Alarm(hour = 1, minute = 0, napAtMillis = nowMillis - 5 * 60 * 60_000, snoozedUntil = nowMillis - 2 * 60 * 60_000)
+        assertEquals(true, AlarmRepository.isStaleNap(nap, nowMillis))
+        val recent = nap.copy(snoozedUntil = nowMillis - 10 * 60_000)
+        assertEquals(false, AlarmRepository.isStaleNap(recent, nowMillis))
     }
 
     @Test

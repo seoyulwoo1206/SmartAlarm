@@ -43,6 +43,7 @@ object WakeCheck {
     private const val NOTIFICATION_ID = 2003
     private const val PREFS = "wake_check"
     private const val KEY_LAST_CHECK_AT = "last_check_at"
+    private const val KEY_PENDING_ALARM_ID = "pending_alarm_id"
 
     /** 확인은 아침마다 딱 1번: 마지막 확인 뒤 이 시간 안에는 다시 확인하지 않는다(다시 알림을 눌러도). */
     const val ONCE_WINDOW_MS = 3 * 60 * 60_000L
@@ -53,7 +54,10 @@ object WakeCheck {
      */
     fun schedule(context: Context, alarmId: Long, sessionId: Long) {
         cancel(context)
-        prefs(context).edit().putLong(KEY_LAST_CHECK_AT, System.currentTimeMillis()).apply()
+        prefs(context).edit()
+            .putLong(KEY_LAST_CHECK_AT, System.currentTimeMillis())
+            .putLong(KEY_PENDING_ALARM_ID, alarmId)
+            .apply()
         setAlarm(context, ACTION_ASK, System.currentTimeMillis() + ASK_AFTER_MS, alarmId, sessionId)
         Log.i(TAG, "기상 확인 예약: ${ASK_AFTER_MS / 60_000}분 뒤")
     }
@@ -75,6 +79,11 @@ object WakeCheck {
         if (!notifications.areNotificationsEnabled()) return false
         val channel = notifications.getNotificationChannel(CHANNEL_ID)
         return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** 그 알람을 지우거나 껐으면, 기다리던 기상 확인도 취소한다(없는 알람이 다시 울리지 않게). */
+    fun cancelFor(context: Context, alarmId: Long) {
+        if (prefs(context).getLong(KEY_PENDING_ALARM_ID, Long.MIN_VALUE) == alarmId) cancel(context)
     }
 
     /** 기상 확인을 모두 취소한다(답했거나 새 알람이 울릴 때). */

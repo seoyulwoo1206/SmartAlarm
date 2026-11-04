@@ -9,6 +9,12 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class WeeklyStatsTest {
+    @Test
+    fun `늦잠이 섞여도 평균 기상 시각이 새벽으로 튀지 않는다`() {
+        val times = List(4) { LocalTime.of(7, 0) } + LocalTime.of(12, 30)
+        assertEquals(LocalTime.of(8, 6), WeeklyStats.averageClockTime(times, pivotHour = 18))
+    }
+
     private val zone = ZoneId.of("Asia/Seoul")
     private val monday = LocalDate.of(2026, 10, 19)
 

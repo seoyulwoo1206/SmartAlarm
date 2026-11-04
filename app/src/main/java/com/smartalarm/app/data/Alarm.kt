@@ -24,6 +24,11 @@ data class Alarm(
      * 낮잠은 날짜까지 정해져 있어서, 놓쳤다고 다음 날 같은 시각에 울리면 안 된다.
      */
     val napAtMillis: Long? = null,
+    /**
+     * 이 시각 전에는 다시 울리지 않는다(epoch ms). 울린 회차를 기록해 두는 것:
+     * 스마트 알람이 06:40에 일찍 깨운 뒤 앱을 열거나 재부팅해서 다시 예약해도 오늘 07:00에 또 울리지 않게.
+     */
+    val doneUntilMillis: Long? = null,
 ) {
     val isNap: Boolean get() = napAtMillis != null
 }

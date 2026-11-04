@@ -43,6 +43,7 @@ class SleepRepository(context: Context) {
      * 측정하지 않은 날이면 남길 곳이 없으니 버린다.
      */
     suspend fun setMood(sessionId: Long, mood: Mood) {
+        if (sessionId < 0) closeOrphanedSessions() // 밤사이 앱이 죽어 끝 시각 없이 남은 기록도 찾을 수 있게
         val id = sessionId.takeIf { it >= 0 }
             ?: dao.latestEndedSince(System.currentTimeMillis() - 3 * 60 * 60_000L)
             ?: return
@@ -59,9 +60,17 @@ class SleepRepository(context: Context) {
      * 마지막으로 기록된 시각을 끝 시각으로 정리한다.
      */
     suspend fun closeOrphanedSessions() {
+        val now = System.currentTimeMillis()
         dao.openSessions().forEach { s ->
             val last = dao.lastEpochStart(s.id)
+            // 막 시작했거나 지금 기록 중인 측정(최근에 칸이 저장됨)은 건드리지 않는다.
+            if (now - (last ?: s.startedAt) < ORPHAN_AFTER_MS) return@forEach
             dao.endSession(s.id, last?.plus(EpochAccumulator.EPOCH_MILLIS) ?: s.startedAt)
         }
+    }
+
+    private companion object {
+        /** 이만큼 아무것도 저장되지 않은 열린 기록만 "앱이 죽어 남은 것"으로 본다. */
+        const val ORPHAN_AFTER_MS = 5 * 60_000L
     }
 }

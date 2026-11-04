@@ -15,6 +15,7 @@ import android.hardware.SensorManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -55,8 +56,19 @@ class SleepTrackingService : Service(), SensorEventListener {
     private lateinit var alarms: AlarmRepository
     private lateinit var sensorManager: SensorManager
 
-    /** 스마트 알람 판단용 최근 30초 칸들의 뒤척임 수. */
-    private val recentSpikes = ArrayDeque<Int>()
+    /** 스마트 알람 판단용 최근 30초 칸들(칸 시작 시각, 뒤척임 수). 시각을 같이 둬서 오래된 칸은 버린다. */
+    private val recentSpikes = ArrayDeque<Pair<Long, Int>>()
+
+    /** 시작 요청이 겹쳐도(두 번 누름, 위젯+알림) 한 번만 시작하도록 메인 스레드에서 바로 세우는 표시. */
+    private var started = false
+    private var trackingStartedAt = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 끄는 걸 잊어도(알람을 안 끄고 나감 등) [MAX_TRACKING_MS] 뒤에는 측정을 끝낸다. */
+    private val maxStop = Runnable {
+        Log.w(TAG, "측정이 너무 길어 자동 종료")
+        stopTracking()
+    }
 
     /** 이미 일찍 깨운 기상 시각(같은 알람을 두 번 앞당기지 않게). */
     private val wokenTargets = mutableSetOf<Long>()
@@ -87,7 +99,9 @@ class SleepTrackingService : Service(), SensorEventListener {
     }
 
     private fun startTracking() {
-        if (_state.value != null) return
+        if (started || _state.value != null) return
+        started = true
+        trackingStartedAt = System.currentTimeMillis()
         ensureChannel()
         ServiceCompat.startForeground(
             this,
@@ -106,6 +120,9 @@ class SleepTrackingService : Service(), SensorEventListener {
             return
         }
         // 화면이 꺼져도 센서 값을 계속 받도록 CPU를 깨워 둔다.
+        wakeLock?.let { if (it.isHeld) it.release() }
+        mainHandler.removeCallbacks(maxStop)
+        mainHandler.postDelayed(maxStop, MAX_TRACKING_MS)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SmartAlarm:sleepTracking")
             .apply { acquire(MAX_TRACKING_MS) }
@@ -143,7 +160,7 @@ class SleepTrackingService : Service(), SensorEventListener {
         scope.launch {
             writeLock.withLock {
                 repository.addEpoch(id, epoch)
-                recentSpikes.addLast(epoch.spikeCount)
+                recentSpikes.addLast(epoch.start to epoch.spikeCount)
                 while (recentSpikes.size > SmartWake.RECENT_EPOCHS) recentSpikes.removeFirst()
             }
             checkSmartWake()
@@ -153,17 +170,24 @@ class SleepTrackingService : Service(), SensorEventListener {
     /** 스마트 알람 구간 안에서 얕은 잠으로 보이면 그 알람을 지금 울린다. */
     private suspend fun checkSmartWake() = smartLock.withLock {
         val now = System.currentTimeMillis()
-        val spikes = writeLock.withLock { recentSpikes.toList() }
-        for ((alarm, target) in alarms.smartTargets()) {
+        // 센서가 한동안 멈췄다 돌아오면 몇 시간 전 칸이 섞일 수 있다. 최근 칸만 쓴다.
+        val spikes = writeLock.withLock {
+            recentSpikes.filter { (start, _) -> now - start <= SmartWake.RECENT_MAX_AGE_MS }.map { it.second }
+        }
+        val trackedMinutes = ((now - trackingStartedAt) / 60_000).toInt()
+        // 여러 알람이 구간 안이면 가장 이른 것 하나만 깨운다(나머지는 원래 시각에 울리게).
+        for ((alarm, target) in alarms.smartTargets().sortedBy { it.second }) {
             if (target in wokenTargets) continue
-            if (SmartWake.shouldWake(spikes, now, target, alarm.smartWindowMinutes, smartWakeSpikes)) {
+            if (SmartWake.shouldWake(spikes, now, target, alarm.smartWindowMinutes, smartWakeSpikes, trackedMinutes)) {
                 wokenTargets += target
                 alarms.wakeEarly(alarm, target)
+                break
             }
         }
     }
 
     private fun stopTracking() {
+        mainHandler.removeCallbacks(maxStop)
         sensorManager.unregisterListener(this)
         val thread = sensorThread
         sensorThread = null
@@ -181,6 +205,7 @@ class SleepTrackingService : Service(), SensorEventListener {
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
             sessionId = -1L
+            started = false
             _state.value = null
             SleepWidget.refresh(this@SleepTrackingService)
             ServiceCompat.stopForeground(this@SleepTrackingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -189,6 +214,7 @@ class SleepTrackingService : Service(), SensorEventListener {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(maxStop)
         sensorManager.unregisterListener(this)
         sensorThread?.quitSafely()
         wakeLock?.let { if (it.isHeld) it.release() }

@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmartWakeTest {
+    @Test
+    fun `측정 시작 직후 자리 잡는 뒤척임으로는 일찍 깨우지 않는다`() {
+        val target = 7 * 60 * 60_000L
+        val now = target - 20 * 60_000L
+        assertFalse(SmartWake.shouldWake(listOf(5, 5), now, target, 30, trackedMinutes = 1))
+        assertTrue(SmartWake.shouldWake(listOf(5, 5), now, target, 30, trackedMinutes = 25))
+    }
+
     private val target = 7 * 3_600_000L // 7:00 (기준 시각만 맞으면 됨)
     private fun minutesBefore(m: Int) = target - m * 60_000L
 
