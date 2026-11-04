@@ -41,6 +41,11 @@ object WakeCheck {
 
     private const val CHANNEL_ID = "wake_check"
     private const val NOTIFICATION_ID = 2003
+    private const val PREFS = "wake_check"
+    private const val KEY_LAST_CHECK_AT = "last_check_at"
+
+    /** 확인은 아침마다 딱 1번: 마지막 확인 뒤 이 시간 안에는 다시 확인하지 않는다(다시 알림을 눌러도). */
+    const val ONCE_WINDOW_MS = 3 * 60 * 60_000L
 
     /**
      * 알람을 끈 직후 호출.
@@ -48,9 +53,21 @@ object WakeCheck {
      */
     fun schedule(context: Context, alarmId: Long, sessionId: Long) {
         cancel(context)
+        prefs(context).edit().putLong(KEY_LAST_CHECK_AT, System.currentTimeMillis()).apply()
         setAlarm(context, ACTION_ASK, System.currentTimeMillis() + ASK_AFTER_MS, alarmId, sessionId)
         Log.i(TAG, "기상 확인 예약: ${ASK_AFTER_MS / 60_000}분 뒤")
     }
+
+    /** 이번 아침에 이미 확인했는지. */
+    fun alreadyCheckedToday(context: Context): Boolean =
+        checkedWithinWindow(prefs(context).getLong(KEY_LAST_CHECK_AT, 0), System.currentTimeMillis())
+
+    internal fun checkedWithinWindow(lastCheckAt: Long, now: Long): Boolean =
+        lastCheckAt > 0 && now - lastCheckAt in 0 until ONCE_WINDOW_MS
+
+    // 재부팅 직후 잠금 해제 전에도 읽을 수 있게 기기 보호 저장소에 둔다(알람처럼).
+    private fun prefs(context: Context) =
+        context.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** "일어났어요?" 알림을 띄울 수 있는지. 못 띄우면 답할 수 없어서 확인 자체를 하지 않는다. */
     fun canAsk(context: Context): Boolean {

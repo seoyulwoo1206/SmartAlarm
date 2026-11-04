@@ -185,7 +185,14 @@ class AlarmRingingService : Service() {
         val wasRinging = ringing != null
         // 기상 확인으로 다시 울린 알람을 끈 것은 깨어 있다는 뜻이므로 또 확인하지 않는다.
         // 알림을 띄울 수 없으면 "일어났어요?"를 물을 수 없으니 확인하지 않는다.
-        if (checkAwake && ringing != null && !ringing.fromWakeCheck && settings.wakeCheck && WakeCheck.canAsk(this)) {
+        // 아침마다 딱 1번: 다시 알림 뒤에 끄더라도 이미 확인했으면 또 하지 않는다.
+        if (checkAwake &&
+            ringing != null &&
+            !ringing.fromWakeCheck &&
+            settings.wakeCheck &&
+            WakeCheck.canAsk(this) &&
+            !WakeCheck.alreadyCheckedToday(this)
+        ) {
             WakeCheck.schedule(this, ringing.alarmId, SleepTrackingService.state.value?.sessionId ?: -1)
         }
         RingingState.set(null)
