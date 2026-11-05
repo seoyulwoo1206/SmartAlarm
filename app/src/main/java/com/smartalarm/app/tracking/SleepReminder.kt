@@ -74,8 +74,8 @@ object SleepReminder {
                         .setPersisted(true)
                         .build(),
                 )
-                val fallAsleep = SettingsRepository(app).getQuickly().fallAsleepMinutes
-                val bedtime = bedtimeFor(next.second, fallAsleep)
+                val settings = SettingsRepository(app).getQuickly()
+                val bedtime = bedtimeFor(next.second, settings.fallAsleepMinutes, settings.cycleMinutes)
                 if (bedtime > now) {
                     val delay = bedtime - now
                     jobs.schedule(
@@ -93,9 +93,9 @@ object SleepReminder {
         }
     }
 
-    /** 추천 취침 시각: 알람에서 잠드는 시간과 추천 주기 수(5 × 90분)를 뺀 시각. */
-    internal fun bedtimeFor(alarmAt: Long, fallAsleepMinutes: Int): Long =
-        alarmAt - (fallAsleepMinutes + SleepCycle.CYCLE_MINUTES * SleepCycle.RECOMMENDED_CYCLES) * 60_000L
+    /** 추천 취침 시각: 알람에서 잠드는 시간과 추천 주기 수(5 × 주기)를 뺀 시각. */
+    internal fun bedtimeFor(alarmAt: Long, fallAsleepMinutes: Int, cycleMinutes: Int = SleepCycle.CYCLE_MINUTES): Long =
+        alarmAt - (fallAsleepMinutes + cycleMinutes * SleepCycle.RECOMMENDED_CYCLES) * 60_000L
 
     internal fun reasonOf(jobId: Int): ReminderReason =
         if (jobId == BEDTIME_JOB_ID) ReminderReason.BEDTIME else ReminderReason.CHARGING

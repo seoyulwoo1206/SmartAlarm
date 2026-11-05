@@ -1,6 +1,8 @@
 package com.smartalarm.app.data
 
 import android.content.Context
+import com.smartalarm.app.sleep.CycleEstimate
+import com.smartalarm.app.sleep.CycleEstimator
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
 import com.smartalarm.app.sleep.Mood
@@ -28,6 +30,17 @@ class SleepRepository(context: Context) {
     /** [from, to) 사이에 일어난 밤들의 분석 결과. */
     suspend fun reportsEndedBetween(from: Long, to: Long): List<NightReport> =
         dao.sessionsEndedBetween(from, to).mapNotNull { report(it) }
+
+    /** 최근 밤들로 내 수면 주기를 추정한다. */
+    suspend fun estimateCycle(): CycleEstimate {
+        val nights = dao.recentLongSessions(CycleEstimator.MIN_NIGHT_MINUTES * 60_000L, CycleEstimator.MAX_NIGHTS)
+        val perNight = nights.mapNotNull { s -> CycleEstimator.estimateNight(dao.epochs(s.id).map { it.spikeCount }) }
+        return CycleEstimator.combine(perNight, nights.size)
+    }
+
+    /** 추정한 주기를 설정에 저장해 기상 시각 추천에서 쓸 수 있게 한다. */
+    suspend fun refreshPersonalCycle(settings: SettingsRepository): CycleEstimate =
+        estimateCycle().also { settings.setPersonalCycle(it.minutes ?: 0) }
 
     suspend fun startSession(spikeThreshold: Float): Long {
         closeOrphanedSessions()

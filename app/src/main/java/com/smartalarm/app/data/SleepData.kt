@@ -83,6 +83,13 @@ interface SleepDao {
     @Query("SELECT * FROM sleep_sessions WHERE endedAt >= :from AND endedAt < :to ORDER BY startedAt")
     suspend fun sessionsEndedBetween(from: Long, to: Long): List<SleepSession>
 
+    /** 끝난 기록 중 최근 것부터 [minMillis] 이상 측정한 것. */
+    @Query(
+        "SELECT * FROM sleep_sessions WHERE endedAt IS NOT NULL AND endedAt - startedAt >= :minMillis " +
+            "ORDER BY endedAt DESC LIMIT :limit",
+    )
+    suspend fun recentLongSessions(minMillis: Long, limit: Int): List<SleepSession>
+
     @Query("SELECT MAX(start) FROM movement_epochs WHERE sessionId = :sessionId")
     suspend fun lastEpochStart(sessionId: Long): Long?
 

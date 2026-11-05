@@ -18,6 +18,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -27,16 +29,21 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.smartalarm.app.R
+import com.smartalarm.app.data.Alarm
 import com.smartalarm.app.data.AlarmRepository
+import com.smartalarm.app.data.AppDatabase
 import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.AlarmActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 알람이 울리는 동안 실행되는 포그라운드 서비스.
@@ -50,6 +57,11 @@ class AlarmRingingService : Service() {
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var volumeStep = 0
+    private var soundJob: Job? = null
+
+    /** 음악 앱 이어 듣기 중이면 원래 미디어 볼륨(끌 때 되돌릴 값), 아니면 null. */
+    private var musicVolumeBefore: Int? = null
+    private var musicTarget = 1
 
     /** 울리기 시작할 때 읽어 둔 설정(다시 알림 간격, 소리 커지는 시간). */
     private var settings = AppSettings()
@@ -130,8 +142,15 @@ class AlarmRingingService : Service() {
             },
         )
         acquireWakeLock()
-        startSound()
         startVibration()
+        // 알람마다 고른 소리를 DB에서 읽는다. 보통 수십 ms면 되지만, 혹시 막히면 1.5초 뒤 기본 알람음으로.
+        soundJob = scope.launch {
+            val alarm = withTimeoutOrNull(SOUND_LOOKUP_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) { AppDatabase.get(this@AlarmRingingService).alarmDao().get(alarmId) }
+            }
+            if (RingingState.current.value?.startedAtMillis != now) return@launch
+            startSound(alarm)
+        }
         handler.removeCallbacks(autoStop)
         handler.postDelayed(autoStop, AUTO_STOP_MS)
         Log.i(TAG, "울림 시작: id=$alarmId")
@@ -217,12 +236,26 @@ class AlarmRingingService : Service() {
         super.onDestroy()
     }
 
-    private fun startSound() {
+    private fun startSound(alarm: Alarm?) {
+        when (alarm?.soundType) {
+            AlarmSound.MUSIC_APP -> startMusicApp()
+            AlarmSound.RINGTONE, AlarmSound.FILE -> playAlarmSound(alarm.soundUri?.let(Uri::parse))
+            else -> playAlarmSound(null)
+        }
+    }
+
+    /**
+     * [chosen] 소리를 알람 볼륨으로 반복 재생한다.
+     * 못 읽으면(파일을 지웠거나, 재부팅 직후 잠금을 풀기 전이라 파일에 접근할 수 없는 등)
+     * 기본 알람음 → 앱에 내장된 소리 순서로 대신 울린다.
+     */
+    private fun playAlarmSound(chosen: Uri?) {
         ensureAudibleVolume()
         val defaultUri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
         val fallbackUri = Uri.parse("android.resource://$packageName/${R.raw.alarm_fallback}")
-        // 기본 알람음을 못 읽으면(재부팅 직후 잠금 상태 등) 앱에 내장된 소리로 대신 울린다.
-        val p = defaultUri?.let { createPlayer(it) } ?: createPlayer(fallbackUri)
+        val p = chosen?.let { createPlayer(it) }
+            ?: defaultUri?.let { createPlayer(it) }
+            ?: createPlayer(fallbackUri)
         if (p == null) {
             Log.e(TAG, "알람음을 재생할 수 없음 — 진동만 울림")
             return
@@ -235,6 +268,68 @@ class AlarmRingingService : Service() {
         player = p
         handler.removeCallbacks(volumeRamp)
         handler.postDelayed(volumeRamp, RAMP_INTERVAL_MS)
+    }
+
+    /**
+     * 음악 앱 이어 듣기: 이어폰의 "재생" 버튼과 같은 신호를 보내 마지막으로 쓰던 음악 앱이 재생하게 한다.
+     * 음악은 알람 볼륨이 아니라 미디어 볼륨으로 나오므로, 미디어 볼륨을 잠깐 올렸다가 끌 때 되돌린다.
+     * [MUSIC_CHECK_MS] 뒤에도 아무 음악이 안 나오면(앱이 없음, 인터넷 끊김, 잠금 해제 전 등) 기본 알람음으로 울린다.
+     */
+    private fun startMusicApp() {
+        val audio = getSystemService(AudioManager::class.java)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val alarmRatio = audio.getStreamVolume(AudioManager.STREAM_ALARM).toFloat() /
+            audio.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+        // 알람 볼륨과 같은 비율로, 그래도 최소 절반은 되게.
+        musicTarget = maxOf(Math.round(max * alarmRatio), max / 2, 1)
+        musicVolumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        volumeStep = 0
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, musicVolumeAt(0), 0)
+        sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        handler.postDelayed(musicRamp, RAMP_INTERVAL_MS)
+        handler.postDelayed(musicCheck, MUSIC_CHECK_MS)
+        Log.i(TAG, "음악 앱에 재생 신호 보냄 (미디어 볼륨 $musicVolumeBefore → 최대 $musicTarget)")
+    }
+
+    private fun musicVolumeAt(step: Int): Int = Math.round(musicTarget * rampVolume(step)).coerceIn(1, musicTarget)
+
+    private val musicRamp = object : Runnable {
+        override fun run() {
+            if (musicVolumeBefore == null) return
+            volumeStep++
+            getSystemService(AudioManager::class.java)
+                .setStreamVolume(AudioManager.STREAM_MUSIC, musicVolumeAt(volumeStep), 0)
+            if (rampVolume(volumeStep) < 1f) handler.postDelayed(this, RAMP_INTERVAL_MS)
+        }
+    }
+
+    private val musicCheck = Runnable {
+        if (musicVolumeBefore == null) return@Runnable
+        if (getSystemService(AudioManager::class.java).isMusicActive) {
+            Log.i(TAG, "음악 앱 재생 확인")
+        } else {
+            Log.w(TAG, "${MUSIC_CHECK_MS / 1000}초 동안 음악이 안 나와서 기본 알람음으로 울림")
+            stopMusicApp(pause = false)
+            playAlarmSound(null)
+        }
+    }
+
+    /** 음악 앱 재생을 멈추고 미디어 볼륨을 원래대로. */
+    private fun stopMusicApp(pause: Boolean = true) {
+        handler.removeCallbacks(musicRamp)
+        handler.removeCallbacks(musicCheck)
+        val before = musicVolumeBefore ?: return
+        musicVolumeBefore = null
+        val audio = getSystemService(AudioManager::class.java)
+        if (pause && audio.isMusicActive) sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
+    }
+
+    private fun sendMediaKey(code: Int) {
+        val audio = getSystemService(AudioManager::class.java)
+        val t = SystemClock.uptimeMillis()
+        audio.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        audio.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
     }
 
     private fun createPlayer(uri: Uri): MediaPlayer? {
@@ -282,6 +377,9 @@ class AlarmRingingService : Service() {
     }
 
     private fun releaseSoundAndVibration() {
+        soundJob?.cancel()
+        soundJob = null
+        stopMusicApp()
         handler.removeCallbacks(volumeRamp)
         player?.let {
             try {
@@ -348,6 +446,12 @@ class AlarmRingingService : Service() {
 
         /** 서비스가 끝나도 마저 해야 하는 저장(다음 회차 예약, 다시 알림). */
         private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** 알람 소리 설정을 읽는 데 이보다 오래 걸리면 기본 알람음으로 울린다. */
+        private const val SOUND_LOOKUP_TIMEOUT_MS = 1_500L
+
+        /** 음악 앱에 재생 신호를 보낸 뒤 이 시간 안에 음악이 안 나오면 기본 알람음으로. */
+        private const val MUSIC_CHECK_MS = 10_000L
 
         /** 아무도 끄지 않으면 이 시간 뒤 자동으로 멈춘다. */
         private const val AUTO_STOP_MS = 10 * 60_000L

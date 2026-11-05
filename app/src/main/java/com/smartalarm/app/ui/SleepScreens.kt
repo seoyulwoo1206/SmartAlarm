@@ -41,6 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartalarm.app.data.MovementEpoch
+import com.smartalarm.app.data.SettingsRepository
+import com.smartalarm.app.sleep.CycleEstimate
+import com.smartalarm.app.sleep.CycleEstimator
 import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.data.SleepSession
 import com.smartalarm.app.sleep.NightReport
@@ -123,6 +126,11 @@ fun SleepHistoryScreen(
         // 측정 중이 아닌데 끝 시각이 없는 기록(앱이 강제 종료된 경우)을 정리한다.
         if (SleepTrackingService.state.value == null) repository.closeOrphanedSessions()
     }
+    val context = LocalContext.current
+    // 기록 목록이 바뀔 때마다(측정 끝, 삭제) 내 수면 주기를 다시 추정하고 설정에도 저장한다.
+    val cycle by produceState<CycleEstimate?>(null, sessions?.size) {
+        value = runCatching { repository.refreshPersonalCycle(SettingsRepository(context)) }.getOrNull()
+    }
     Scaffold { padding ->
         LazyColumn(
             modifier = Modifier
@@ -138,6 +146,7 @@ fun SleepHistoryScreen(
                     OutlinedButton(onClick = onOpenWeekly) { Text("주간 통계") }
                 }
             }
+            item { CycleLine(cycle) }
             val list = sessions
             if (list != null && list.isEmpty()) {
                 item {
@@ -152,6 +161,31 @@ fun SleepHistoryScreen(
                 val score by produceState<Int?>(null, s.id, s.endedAt) { value = repository.report(s)?.score }
                 SessionRow(s, score, isTracking = tracking?.sessionId == s.id, onClick = { onOpen(s.id) })
             }
+        }
+    }
+}
+
+/** 측정 기록으로 추정한 내 수면 주기 한 줄. */
+@Composable
+private fun CycleLine(estimate: CycleEstimate?) {
+    if (estimate == null) return
+    val minutes = estimate.minutes
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (minutes != null) {
+            Text("내 수면 주기 약 ${minutes}분", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "최근 ${estimate.nightsUsed}밤의 뒤척임 간격으로 추정했어요(평균은 90분). 폰 진동으로 본 대략적인 값이에요. " +
+                    "설정에서 \"내 수면 주기로 추천\"을 켜면 기상 시각 추천에 써요.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                "4시간 넘게 측정한 밤이 ${CycleEstimator.MIN_NIGHTS}개 이상 모이면 내 수면 주기를 추정해요 " +
+                    "(지금 쓸 수 있는 밤 ${estimate.nightsUsed}개).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

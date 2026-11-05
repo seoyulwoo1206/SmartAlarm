@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.sleep.Calibration
+import com.smartalarm.app.sleep.CycleEstimator
 import com.smartalarm.app.sleep.SleepCycle
 import com.smartalarm.app.ui.theme.AppColors
 import kotlinx.coroutines.launch
@@ -137,6 +138,24 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGuide: () -> Unit = {}) {
             }
             item {
                 Section(
+                    title = "내 수면 주기로 추천",
+                    help = if (s.personalCycleMinutes > 0) {
+                        "측정 기록으로 추정한 내 주기는 약 ${s.personalCycleMinutes}분이에요. 켜면 기상·취침 시각 추천과 " +
+                            "낮잠 한 주기를 90분 대신 이 값으로 계산해요. 폰 진동으로 본 대략적인 값이에요."
+                    } else {
+                        "4시간 넘게 측정한 밤이 ${CycleEstimator.MIN_NIGHTS}개 이상 모이면 뒤척임 간격으로 내 주기를 추정해요. " +
+                            "그전까지는 켜도 90분으로 계산해요."
+                    },
+                ) {
+                    Switch(
+                        checked = s.usePersonalCycle,
+                        onCheckedChange = { v -> update { it.copy(usePersonalCycle = v) } },
+                        modifier = Modifier.semantics { contentDescription = "내 수면 주기로 추천" },
+                    )
+                }
+            }
+            item {
+                Section(
                     title = "다시 잠들기 방지",
                     help = "알람을 끄고 3분 뒤 \"일어났어요?\" 알림이 와요. 2분 안에 누르지 않으면 알람이 한 번 더 울려요(아침마다 한 번만). " +
                         "기분 버튼(개운함·보통·피곤함)을 누르면 수면 기록에 남아요.",
@@ -152,7 +171,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGuide: () -> Unit = {}) {
                 Section(
                     title = "자기 전 측정 알림",
                     help = "알람 10시간 전부터 충전기를 꽂을 때, 또는 추천 취침 시각(알람 " +
-                        "${AlarmFormat.duration(s.fallAsleepMinutes + SleepCycle.CYCLE_MINUTES * SleepCycle.RECOMMENDED_CYCLES)} 전)에 " +
+                        "${AlarmFormat.duration(s.fallAsleepMinutes + s.cycleMinutes * SleepCycle.RECOMMENDED_CYCLES)} 전)에 " +
                         "\"수면 측정 시작할까요?\" 알림을 한 번 띄워요. 소리·진동은 없어요.",
                 ) {
                     Switch(

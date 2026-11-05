@@ -3,6 +3,7 @@ package com.smartalarm.app.data
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.smartalarm.app.alarm.AlarmSound
 import com.smartalarm.app.alarm.RepeatDays
 
 @Entity(tableName = "alarms")
@@ -29,6 +30,13 @@ data class Alarm(
      * 스마트 알람이 06:40에 일찍 깨운 뒤 앱을 열거나 재부팅해서 다시 예약해도 오늘 07:00에 또 울리지 않게.
      */
     val doneUntilMillis: Long? = null,
+    /** 알람 소리 종류([AlarmSound]). */
+    @ColumnInfo(defaultValue = "0")
+    val soundType: Int = AlarmSound.DEFAULT,
+    /** 고른 알람음이나 음악 파일의 주소(content://…). 기본 알람음·음악 앱이면 null. */
+    val soundUri: String? = null,
+    /** 화면에 보여 줄 소리 이름(고를 때 저장해 둔다). */
+    val soundName: String? = null,
 ) {
     val isNap: Boolean get() = napAtMillis != null
 }

@@ -34,7 +34,18 @@ data class AppSettings(
     val sleepReminder: Boolean = true,
     /** 알람을 끈 뒤 "일어났어요?" 확인, 답이 없으면 다시 울림. */
     val wakeCheck: Boolean = false,
-)
+    /** 기상 시각 추천에 90분 대신 측정으로 추정한 내 수면 주기를 쓸지. */
+    val usePersonalCycle: Boolean = false,
+    /**
+     * 측정 기록으로 추정한 내 수면 주기(분), 아직 없으면 0.
+     * 사용자가 고르는 값이 아니라 앱이 계산해 저장한다([SettingsRepository.setPersonalCycle]).
+     */
+    val personalCycleMinutes: Int = 0,
+) {
+    /** 기상 시각 계산에 실제로 쓸 주기(분). */
+    val cycleMinutes: Int
+        get() = if (usePersonalCycle && personalCycleMinutes > 0) personalCycleMinutes else SleepCycle.CYCLE_MINUTES
+}
 
 /**
  * 설정 저장(DataStore). 알람이 재부팅 직후 잠금 상태에서도 읽을 수 있도록 기기 보호 저장소에 둔다.
@@ -78,7 +89,14 @@ class SettingsRepository(context: Context) {
             prefs[FALL_ASLEEP_MINUTES] = next.fallAsleepMinutes
             prefs[SLEEP_REMINDER] = next.sleepReminder
             prefs[WAKE_CHECK] = next.wakeCheck
+            prefs[USE_PERSONAL_CYCLE] = next.usePersonalCycle
+            // personalCycleMinutes는 여기서 쓰지 않는다: "처음 값으로 되돌리기"로 계산해 둔 값이 지워지지 않게.
         }
+    }
+
+    /** 측정 기록으로 추정한 주기를 저장한다. 0이면 아직 없음. */
+    suspend fun setPersonalCycle(minutes: Int) {
+        store.edit { it[PERSONAL_CYCLE_MINUTES] = minutes }
     }
 
     private fun Preferences.toSettings(): AppSettings {
@@ -91,6 +109,8 @@ class SettingsRepository(context: Context) {
             fallAsleepMinutes = this[FALL_ASLEEP_MINUTES] ?: d.fallAsleepMinutes,
             sleepReminder = this[SLEEP_REMINDER] ?: d.sleepReminder,
             wakeCheck = this[WAKE_CHECK] ?: d.wakeCheck,
+            usePersonalCycle = this[USE_PERSONAL_CYCLE] ?: d.usePersonalCycle,
+            personalCycleMinutes = this[PERSONAL_CYCLE_MINUTES] ?: d.personalCycleMinutes,
         )
     }
 
@@ -104,6 +124,8 @@ class SettingsRepository(context: Context) {
         private val SLEEP_REMINDER = booleanPreferencesKey("charge_reminder")
         private val WAKE_CHECK = booleanPreferencesKey("wake_check")
         private val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        private val USE_PERSONAL_CYCLE = booleanPreferencesKey("use_personal_cycle")
+        private val PERSONAL_CYCLE_MINUTES = intPreferencesKey("personal_cycle_minutes")
 
         // DataStore는 파일 하나당 앱 전체에서 하나만 만들어야 한다.
         @Volatile

@@ -199,6 +199,10 @@ class SleepTrackingService : Service(), SensorEventListener {
                     if (last != null) repository.addEpoch(id, last)
                     repository.endSession(id)
                     Log.i(TAG, "측정 종료: session=$id")
+                    // 밤이 하나 늘었으니 내 수면 주기 추정을 새로 한다(실패해도 측정 종료에는 영향 없게).
+                    runCatching { repository.refreshPersonalCycle(SettingsRepository(this@SleepTrackingService)) }
+                        .onSuccess { Log.i(TAG, "수면 주기 추정: $it") }
+                        .onFailure { Log.w(TAG, "수면 주기 추정 실패", it) }
                 }
             }
             thread?.quitSafely()

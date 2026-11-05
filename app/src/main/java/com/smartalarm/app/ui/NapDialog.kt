@@ -29,7 +29,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
-import com.smartalarm.app.sleep.SleepCycle
 import com.smartalarm.app.ui.theme.AppColors
 import kotlinx.coroutines.delay
 import java.time.ZonedDateTime
@@ -50,12 +49,13 @@ fun NapDialog(onPick: (minutes: Int) -> Unit, onDismiss: () -> Unit) {
         }
     }
     val settingsFlow = remember { SettingsRepository(context).settings }
-    val fallAsleep = settingsFlow.collectAsState(AppSettings()).value.fallAsleepMinutes
-    val cycle = fallAsleep + SleepCycle.CYCLE_MINUTES
+    val settings = settingsFlow.collectAsState(AppSettings()).value
+    val fallAsleep = settings.fallAsleepMinutes
+    val cycle = fallAsleep + settings.cycleMinutes
     val options = listOf(
         NapOption(20, "20분", "짧은 낮잠 · 깊은 잠에 빠지기 전에 깨워요"),
         NapOption(30, "30분", "조금 더 · 일어날 때 살짝 멍할 수 있어요"),
-        NapOption(cycle, AlarmFormat.duration(cycle), "한 주기 · 잠드는 ${fallAsleep}분 + ${SleepCycle.CYCLE_MINUTES}분"),
+        NapOption(cycle, AlarmFormat.duration(cycle), "한 주기 · 잠드는 ${fallAsleep}분 + ${settings.cycleMinutes}분"),
     )
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {

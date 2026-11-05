@@ -1,0 +1,51 @@
+package com.smartalarm.app.alarm
+
+import android.content.Context
+import android.media.RingtoneManager
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Log
+
+/**
+ * 알람마다 고르는 소리 종류. DB에 숫자로 저장하므로 값을 바꾸면 안 된다.
+ *
+ * - [DEFAULT]: 폰에 설정된 기본 알람음
+ * - [RINGTONE]: 폰에 있는 알람음 중 하나를 골라 둔 것
+ * - [FILE]: 사용자가 고른 음악 파일(MP3 등). 인터넷이 필요 없어 가장 확실하다.
+ * - [MUSIC_APP]: 음악 앱(Spotify·유튜브 뮤직·멜론 등)에서 마지막으로 듣던 음악을 이어 재생.
+ *   앱마다 연동할 필요 없이 "재생" 버튼 신호만 보낸다. 재생이 안 되면 기본 알람음으로 대신 울린다.
+ */
+object AlarmSound {
+    const val DEFAULT = 0
+    const val RINGTONE = 1
+    const val FILE = 2
+    const val MUSIC_APP = 3
+
+    private const val TAG = "AlarmSound"
+
+    /** 목록·편집 창에 보여 줄 이름. */
+    fun label(type: Int, savedName: String?): String = when (type) {
+        RINGTONE -> savedName ?: "고른 알람음"
+        FILE -> savedName?.let { "음악 파일 · $it" } ?: "음악 파일"
+        MUSIC_APP -> "음악 앱에서 이어 듣기"
+        else -> "기본 알람음"
+    }
+
+    /** 알람음 고르기 창에서 받은 주소의 이름. 기본 알람음 주소면 null(= 기본). */
+    fun ringtoneTitle(context: Context, uri: Uri): String? = try {
+        RingtoneManager.getRingtone(context, uri)?.getTitle(context)
+    } catch (e: Exception) {
+        Log.w(TAG, "알람음 이름 읽기 실패: $uri", e)
+        null
+    }
+
+    /** 고른 음악 파일의 이름(확장자 뺌). */
+    fun fileTitle(context: Context, uri: Uri): String? = try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.substringBeforeLast('.') else null
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "파일 이름 읽기 실패: $uri", e)
+        null
+    }
+}

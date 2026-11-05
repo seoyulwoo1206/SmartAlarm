@@ -70,7 +70,9 @@ fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -
         }
     }
     val settingsFlow = remember { SettingsRepository(context).settings }
-    val fallAsleep = settingsFlow.collectAsState(AppSettings()).value.fallAsleepMinutes
+    val settings = settingsFlow.collectAsState(AppSettings()).value
+    val fallAsleep = settings.fallAsleepMinutes
+    val cycle = settings.cycleMinutes
     var mode by remember { mutableStateOf(PlanMode.WAKE_FROM_BEDTIME) }
     var picking by remember { mutableStateOf(false) }
     // null이면 "지금 잔다".
@@ -136,7 +138,7 @@ fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -
                         text = if (customBedtime == null) "지금(${fmt(now)}) 잠자리에 들면" else "${fmt(bedtime)}에 잠자리에 들면",
                         onChange = { picking = true },
                     )
-                    SleepCycle.wakeOptions(bedtime, fallAsleep).forEach { option ->
+                    SleepCycle.wakeOptions(bedtime, fallAsleep, cycle).forEach { option ->
                         OptionCard(
                             time = fmt(option.wakeAt),
                             sleepMinutes = option.sleepMinutes,
@@ -148,7 +150,7 @@ fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -
                 } else {
                     val wakeAt = SleepCycle.resolveWakeTime(wakeTime, now)
                     QuestionRow(text = "${fmt(wakeAt)}에 일어나려면", onChange = { picking = true })
-                    SleepCycle.bedtimeOptions(wakeAt, fallAsleep).forEach { option ->
+                    SleepCycle.bedtimeOptions(wakeAt, fallAsleep, cycle).forEach { option ->
                         val passed = option.bedtime.isBefore(now)
                         OptionCard(
                             time = fmt(option.bedtime),
@@ -169,8 +171,12 @@ fun SleepPlannerDialog(onPick: (hour: Int, minute: Int) -> Unit, onDismiss: () -
                 if (!picking) {
                     Text(
                         "잠드는 데 약 ${fallAsleep}분 걸린다고 보고(설정에서 바꿀 수 있어요) " +
-                            "${SleepCycle.CYCLE_MINUTES}분 주기로 계산했어요. " +
-                            "${SleepCycle.CYCLE_MINUTES}분은 평균값이라 사람마다 다를 수 있어요.",
+                            if (cycle != SleepCycle.CYCLE_MINUTES) {
+                                "측정 기록으로 추정한 내 주기 ${cycle}분으로 계산했어요. 폰 진동으로 본 대략적인 값이에요."
+                            } else {
+                                "${SleepCycle.CYCLE_MINUTES}분 주기로 계산했어요. " +
+                                    "${SleepCycle.CYCLE_MINUTES}분은 평균값이라 사람마다 다를 수 있어요."
+                            },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

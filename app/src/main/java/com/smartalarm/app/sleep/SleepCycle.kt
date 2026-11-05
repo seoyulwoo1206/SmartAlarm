@@ -28,8 +28,8 @@ data class BedtimeOption(
 }
 
 /**
- * 90분 수면 주기에 맞춘 기상 시각 계산.
- * 90분·15분은 흔히 쓰는 평균값일 뿐, 사람마다 다르다(센서 없는 추정).
+ * 수면 주기에 맞춘 기상 시각 계산. 기본은 90분 주기.
+ * 90분·15분은 흔히 쓰는 평균값일 뿐, 사람마다 다르다. 측정 기록이 쌓이면 [CycleEstimator]로 추정한 주기를 쓸 수 있다.
  */
 object SleepCycle {
     const val CYCLE_MINUTES = 90
@@ -40,10 +40,11 @@ object SleepCycle {
     fun wakeOptions(
         bedtime: ZonedDateTime,
         fallAsleepMinutes: Int = FALL_ASLEEP_MINUTES,
+        cycleMinutes: Int = CYCLE_MINUTES,
     ): List<WakeOption> {
         val asleepAt = bedtime.truncatedTo(ChronoUnit.MINUTES).plusMinutes(fallAsleepMinutes.toLong())
         return CYCLE_COUNTS.map { cycles ->
-            val sleepMinutes = cycles * CYCLE_MINUTES
+            val sleepMinutes = cycles * cycleMinutes
             WakeOption(asleepAt.plusMinutes(sleepMinutes.toLong()), cycles, sleepMinutes)
         }
     }
@@ -55,10 +56,11 @@ object SleepCycle {
     fun bedtimeOptions(
         wakeAt: ZonedDateTime,
         fallAsleepMinutes: Int = FALL_ASLEEP_MINUTES,
+        cycleMinutes: Int = CYCLE_MINUTES,
     ): List<BedtimeOption> {
         val wake = wakeAt.truncatedTo(ChronoUnit.MINUTES)
         return CYCLE_COUNTS.reversed().map { cycles ->
-            val sleepMinutes = cycles * CYCLE_MINUTES
+            val sleepMinutes = cycles * cycleMinutes
             BedtimeOption(wake.minusMinutes((sleepMinutes + fallAsleepMinutes).toLong()), cycles, sleepMinutes)
         }
     }
