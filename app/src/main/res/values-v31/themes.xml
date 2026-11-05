@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 안드로이드 12+ 시작 화면: 검정 바탕 + 앰버 알람시계 -->
+    <!-- 안드로이드 12+ 시작 화면: 노을 자주 바탕 + 앰버 알람시계 -->
     <style name="Theme.SmartAlarm" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/app_background</item>
         <item name="android:windowSplashScreenBackground">@color/app_background</item>

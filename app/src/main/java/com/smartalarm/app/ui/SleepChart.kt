@@ -44,16 +44,16 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 /**
- * 그래프 색. 앱 테마(미니멀 앰버)에 맞춘 값.
+ * 그래프 색. 앱 테마(노을 자주)에 맞춘 값.
  * 수면 단계는 순서가 있는 값이라 한 가지 색(앰버)의 진하기로 구분했다.
- * (validate_palette.js --mode dark --ordinal --surface #0f0d0b 통과: #8a5a10, #d08a1c, #f6c978)
+ * 가장 어두운 단계도 잘 보이도록 그래프 바탕은 앱 바탕보다 어둡게 둔다(#8a5a10 대비 3.1).
  */
 object SleepChartColors {
-    val surface = AppColors.surface
+    val surface = Color(0xFF181020)
     val inkPrimary = AppColors.textPrimary
     val inkSecondary = AppColors.textSecondary
     val inkMuted = AppColors.textMuted
-    val grid = Color(0xFF1F1C19)
+    val grid = Color(0xFF2A2030)
     val baseline = AppColors.divider
 
     // 뒤척임 선은 수면 상태 띠(앰버)와 헷갈리지 않게 따뜻한 회색.

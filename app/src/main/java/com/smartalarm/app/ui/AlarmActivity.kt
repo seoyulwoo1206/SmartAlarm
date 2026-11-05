@@ -9,17 +9,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,12 +35,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartalarm.app.R
 import com.smartalarm.app.alarm.AlarmRingingService
 import com.smartalarm.app.alarm.RingingState
+import com.smartalarm.app.ui.theme.AppColors
 import com.smartalarm.app.ui.theme.SmartAlarmTheme
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -101,7 +108,12 @@ private fun AlarmScreen(
             delay(1_000)
         }
     }
-    Surface(modifier = Modifier.fillMaxSize()) {
+    // 사진 배경 위라 글자는 흰색 + 옅은 그림자로 어느 장면에서도 읽히게.
+    val shadow = Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f), Offset(0f, 2f), 12f)
+    val white = androidx.compose.ui.graphics.Color.White
+    val soft = white.copy(alpha = 0.85f)
+    Box(modifier = Modifier.fillMaxSize()) {
+        AlarmBackground()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -109,27 +121,44 @@ private fun AlarmScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = AlarmFormat.time(now.hour, now.minute, DateFormat.is24HourFormat(LocalContext.current)),
-                fontSize = 80.sp,
-                fontWeight = FontWeight.Light,
-            )
+            // 12시간제면 "오전/오후"를 작게 앞에 붙인다(80sp 그대로면 두 줄로 갈라짐).
+            val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+            Row(verticalAlignment = Alignment.Bottom) {
+                if (!is24Hour) {
+                    Text(
+                        text = if (now.hour < 12) "오전" else "오후",
+                        fontSize = 28.sp,
+                        color = white,
+                        style = TextStyle(shadow = shadow),
+                        modifier = Modifier.padding(end = 8.dp, bottom = 18.dp),
+                    )
+                }
+                Text(
+                    text = if (is24Hour) AlarmFormat.time(now.hour, now.minute, true)
+                    else AlarmFormat.time12Digits(now.hour, now.minute),
+                    fontSize = 80.sp,
+                    fontWeight = FontWeight.Light,
+                    color = white,
+                    style = TextStyle(shadow = shadow),
+                )
+            }
             Text(
                 text = label.ifBlank { stringResource(R.string.alarm_screen_message) },
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(shadow = shadow),
+                color = white,
             )
             if (fromWakeCheck) {
                 Text(
                     "다시 잠든 것 같아서 한 번 더 울려요",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
+                    color = soft,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             } else if (earlyMinutes > 0) {
                 Text(
                     "얕은 잠 같아서 ${earlyMinutes}분 일찍 깨웠어요",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
+                    color = soft,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -137,6 +166,12 @@ private fun AlarmScreen(
             // 잠결에 "끄기"를 잘못 누르지 않도록 다시 알림을 위, 끄기를 아래에 둔다.
             OutlinedButton(
                 onClick = onSnooze,
+                border = BorderStroke(1.dp, soft),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    // 밝은 오로라 띠 위에서도 글자가 보이게 살짝 어두운 유리처럼.
+                    containerColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f),
+                    contentColor = white,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp),
@@ -149,6 +184,10 @@ private fun AlarmScreen(
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = white,
+                    contentColor = AppColors.background,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp),

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Compose 바깥(시작 화면·아이콘)에서 쓰는 색. Compose 색은 ui/theme/AppTheme.kt -->
-    <color name="app_background">#FF000000</color>
+    <color name="app_background">#FF221826</color>
 
     <!-- 홈 화면 위젯 색. ui/theme/AppTheme.kt의 AppColors와 같은 값. -->
-    <color name="widget_surface">#FF0F0D0B</color>
-    <color name="widget_text">#FFF2EDE6</color>
-    <color name="widget_text_secondary">#FF9A8F80</color>
-    <color name="widget_accent">#FFF0A640</color>
+    <color name="widget_surface">#FF2C2030</color>
+    <color name="widget_text">#FFFFF4E6</color>
+    <color name="widget_text_secondary">#FFC9B6C4</color>
+    <color name="widget_accent">#FFF6B350</color>
 </resources>

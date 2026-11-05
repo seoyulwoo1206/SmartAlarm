@@ -33,7 +33,7 @@ data class AppSettings(
     /** 자기 전(충전기를 꽂을 때 / 추천 취침 시각)에 "측정 시작할까요?" 알림. */
     val sleepReminder: Boolean = true,
     /** 알람을 끈 뒤 "일어났어요?" 확인, 답이 없으면 다시 울림. */
-    val wakeCheck: Boolean = true,
+    val wakeCheck: Boolean = false,
 )
 
 /**
