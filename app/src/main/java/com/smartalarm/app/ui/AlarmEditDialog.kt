@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 import androidx.core.content.IntentCompat
 import com.smartalarm.app.alarm.AlarmSound
+import com.smartalarm.app.alarm.SpotifyRemote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +79,8 @@ fun AlarmEditDialog(
     var smartWindow by remember { mutableIntStateOf(initial.smartWindowMinutes) }
     var sound by remember { mutableStateOf(SoundChoice(initial.soundType, initial.soundUri, initial.soundName)) }
     var choosingSound by remember { mutableStateOf(false) }
+    var choosingCalm by remember { mutableStateOf(false) }
+    var choosingSpotify by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     // 폰 알람음 고르기(안드로이드 기본 창). 고르는 동안 미리 들어 볼 수 있다.
@@ -130,6 +133,35 @@ fun AlarmEditDialog(
             onMusicApp = {
                 choosingSound = false
                 sound = SoundChoice(AlarmSound.MUSIC_APP, null, null)
+            },
+            onCalm = {
+                choosingSound = false
+                choosingCalm = true
+            },
+            onSpotify = {
+                choosingSound = false
+                choosingSpotify = true
+            },
+        )
+    }
+    if (choosingCalm) {
+        CalmMusicDialog(
+            selectedKey = sound.uri.takeIf { sound.type == AlarmSound.BUILTIN },
+            onDismiss = { choosingCalm = false },
+            onPick = { track ->
+                choosingCalm = false
+                sound = SoundChoice(AlarmSound.BUILTIN, track.key, track.title)
+            },
+        )
+    }
+    if (choosingSpotify) {
+        SpotifyPlaylistDialog(
+            initialUri = sound.uri.takeIf { sound.type == AlarmSound.SPOTIFY },
+            initialName = sound.name.takeIf { sound.type == AlarmSound.SPOTIFY },
+            onDismiss = { choosingSpotify = false },
+            onPick = { uri, name ->
+                choosingSpotify = false
+                sound = SoundChoice(AlarmSound.SPOTIFY, uri, name)
             },
         )
     }
@@ -242,6 +274,17 @@ fun AlarmEditDialog(
                     }
                     Text("바꾸기", color = MaterialTheme.colorScheme.primary)
                 }
+                if (sound.type == AlarmSound.SPOTIFY) {
+                    Text(
+                        "자기 전에 Spotify 앱에 로그인돼 있는지만 확인하세요. " +
+                            "15초 안에 음악이 안 나오면 기본 알람음이 울려요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                    )
+                }
                 if (sound.type == AlarmSound.MUSIC_APP) {
                     Text(
                         "자기 전에 Spotify·유튜브 뮤직 같은 앱에서 듣고 싶은 곡을 한 번 틀었다가 멈춰 두세요. " +
@@ -299,19 +342,28 @@ private fun SoundChooserDialog(
     onRingtone: () -> Unit,
     onFile: () -> Unit,
     onMusicApp: () -> Unit,
+    onCalm: () -> Unit,
+    onSpotify: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("알람 소리") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 SoundOption("기본 알람음", "폰에 설정된 알람음", onDefault)
+                SoundOption("잔잔한 기상 음악", "앱에 들어 있는 곡 3개. 들어 보고 골라요", onCalm)
                 SoundOption("폰 알람음 고르기", "폰에 있는 알람음 중에서 골라요", onRingtone)
                 SoundOption("내 음악 파일", "MP3 같은 음악 파일. 인터넷 없이도 울려요", onFile)
                 SoundOption(
                     "음악 앱에서 이어 듣기",
                     "Spotify·유튜브 뮤직·멜론 등에서 마지막으로 듣던 음악. 인터넷이 필요할 수 있어요",
                     onMusicApp,
+                )
+                SoundOption(
+                    "Spotify 플레이리스트",
+                    if (SpotifyRemote.isConfigured) "Premium 계정이 있으면 원하는 플레이리스트를 골라요"
+                    else "Premium 계정 + 개발자 등록이 필요해요",
+                    onSpotify,
                 )
             }
         },

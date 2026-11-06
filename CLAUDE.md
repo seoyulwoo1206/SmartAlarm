@@ -174,6 +174,21 @@
   Spotify 플레이리스트 직접 지정(App Remote SDK)은 보류: 2026-02부터 개발 모드는 Premium 필수·최대 5명, 외부 라이브러리 필요.
   에뮬레이터 확인: DB v4→v5 알람 유지, 음악 파일 앱 종료 상태에서 재생, 음악 앱 모드 10초 뒤 기본 알람음·미디어 볼륨 복원.
   확인 못 한 것: 실제 음악 앱(Spotify 등)이 재생 신호로 이어서 트는지 — 실제 폰에서 확인 필요.
+- **잔잔한 기상 음악 + Spotify 플레이리스트**(2026-11-06, 사용자 요청 "있는 사람만 설정하도록", "잔잔한 기상음악도"):
+  - 기상 음악: 직접 합성한 3곡(저작권 없음) `res/raw/alarm_calm_{bells,morning,waves}.ogg`, 만드는 스크립트 `tools/music/make_music.py`
+    (numpy·scipy·soundfile, 이음매 없는 반복, 폰 스피커용 저음 제거). `AlarmSound.BUILTIN`(4), soundUri에 곡 key 저장(리소스 번호 X).
+    `ui/SoundPickers.kt` `CalmMusicDialog`에서 미디어 볼륨으로 미리 듣기.
+  - Spotify: `AlarmSound.SPOTIFY`(5), soundUri = `spotify:playlist|album|artist:ID`(`alarm/SpotifyUri.kt`, 테스트 5개).
+    App Remote SDK 0.8.0 AAR을 `app/libs`에(Maven에 없음) + gson 2.13.2. `alarm/SpotifyRemote.kt`.
+    Client ID는 `gradle.properties`의 `spotifyClientId` → `BuildConfig.SPOTIFY_CLIENT_ID`, **비어 있으면 Spotify 기능만 꺼짐**.
+    대시보드 등록값: 패키지 `com.smartalarm.app`, 리디렉트 `smartalarm://spotify-callback`,
+    SHA1 `A8:88:1D:D0:2A:D2:B2:DE:EC:F2:90:50:FF:55:F3:39:BF:22:79:17`(debug 키 = release 서명 키).
+    Spotify 규칙: 개발 모드는 Premium 필요, 최대 5명(대시보드에 이메일 추가).
+    울릴 때: 앱 전체 context로 연결(인증 창 없이) → 이 폰으로 전환 → 섞어 재생, 미디어 볼륨 키움. 연결 실패 즉시 / 15초 안에
+    음악 없으면 기본 알람음. 끌 때 Spotify 멈춤·연결 끊기·미디어 볼륨 복원. 늦게 도착한 연결은 token으로 무시.
+  - 에뮬레이터 확인: 앱 종료 상태에서 기상 음악 재생(APK 안 OGG), 미리 듣기, 짧은 링크 안내,
+    Spotify 앱 없음 → 0.2초 만에 기본 알람음·미디어 볼륨 복원.
+  - 확인 못 한 것: 실제 Spotify 연결·재생(Client ID 등록 대기), 잠금 화면에서 Spotify가 재생을 시작하는지, 기상 음악 음질(사용자 청취).
 - **내 수면 주기 추정**(2026-11-05): `sleep/CycleEstimator.kt`(순수 Kotlin, 테스트 5개). 4시간 넘는 최근 14밤에서
   뒤척임(ln(1+n), 10분 평균)의 자기상관 봉우리를 70~120분에서 찾고, 3밤 이상이면 중앙값을 5분 단위로.
   수면 기록 화면 맨 위에 표시, 측정 종료·기록 화면에서 `SettingsRepository.setPersonalCycle`로 저장("처음 값으로 되돌리기"와 별개).

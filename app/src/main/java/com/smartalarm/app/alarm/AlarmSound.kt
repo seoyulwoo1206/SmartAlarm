@@ -5,6 +5,8 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import androidx.annotation.RawRes
+import com.smartalarm.app.R
 
 /**
  * 알람마다 고르는 소리 종류. DB에 숫자로 저장하므로 값을 바꾸면 안 된다.
@@ -14,20 +16,43 @@ import android.util.Log
  * - [FILE]: 사용자가 고른 음악 파일(MP3 등). 인터넷이 필요 없어 가장 확실하다.
  * - [MUSIC_APP]: 음악 앱(Spotify·유튜브 뮤직·멜론 등)에서 마지막으로 듣던 음악을 이어 재생.
  *   앱마다 연동할 필요 없이 "재생" 버튼 신호만 보낸다. 재생이 안 되면 기본 알람음으로 대신 울린다.
+ * - [BUILTIN]: 앱에 들어 있는 잔잔한 기상 음악([BUILTIN_TRACKS]). soundUri에 곡 key를 저장한다.
+ * - [SPOTIFY]: Spotify Premium으로 고른 플레이리스트를 재생([SpotifyRemote]). soundUri에 spotify: 주소.
  */
 object AlarmSound {
     const val DEFAULT = 0
     const val RINGTONE = 1
     const val FILE = 2
     const val MUSIC_APP = 3
+    const val BUILTIN = 4
+    const val SPOTIFY = 5
 
     private const val TAG = "AlarmSound"
+
+    /**
+     * 앱에 넣은 기상 음악. 직접 합성한 곡이라 저작권 걱정이 없다(tools/music/make_music.py).
+     * key는 DB에 저장되므로 바꾸면 안 된다(리소스 번호는 빌드마다 바뀔 수 있어 저장하지 않는다).
+     */
+    data class BuiltinTrack(val key: String, val title: String, val description: String, @param:RawRes val resId: Int)
+
+    val BUILTIN_TRACKS = listOf(
+        BuiltinTrack("calm_bells", "새벽 종소리", "맑은 종소리가 천천히 화음을 짚어요", R.raw.alarm_calm_bells),
+        BuiltinTrack("calm_morning", "따뜻한 아침", "포근한 전자 피아노 선율", R.raw.alarm_calm_morning),
+        BuiltinTrack("calm_waves", "잔잔한 물결", "은은한 화음 위로 물결 소리", R.raw.alarm_calm_waves),
+    )
+
+    fun builtin(key: String?): BuiltinTrack? = BUILTIN_TRACKS.firstOrNull { it.key == key }
+
+    fun resourceUri(context: Context, @RawRes resId: Int): Uri =
+        Uri.parse("android.resource://${context.packageName}/$resId")
 
     /** 목록·편집 창에 보여 줄 이름. */
     fun label(type: Int, savedName: String?): String = when (type) {
         RINGTONE -> savedName ?: "고른 알람음"
         FILE -> savedName?.let { "음악 파일 · $it" } ?: "음악 파일"
         MUSIC_APP -> "음악 앱에서 이어 듣기"
+        BUILTIN -> savedName?.let { "기상 음악 · $it" } ?: "기상 음악"
+        SPOTIFY -> savedName?.let { "Spotify · $it" } ?: "Spotify 플레이리스트"
         else -> "기본 알람음"
     }
 

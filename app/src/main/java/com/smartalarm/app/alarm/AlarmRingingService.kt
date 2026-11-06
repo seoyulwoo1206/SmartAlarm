@@ -36,6 +36,7 @@ import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.AlarmActivity
+import com.spotify.android.appremote.api.SpotifyAppRemote
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,6 +63,11 @@ class AlarmRingingService : Service() {
     /** 음악 앱 이어 듣기 중이면 원래 미디어 볼륨(끌 때 되돌릴 값), 아니면 null. */
     private var musicVolumeBefore: Int? = null
     private var musicTarget = 1
+
+    /** Spotify 플레이리스트를 트는 중이면 연결, 아니면 null. */
+    private var spotify: SpotifyAppRemote? = null
+    /** 연결 요청마다 올린다. 끈 뒤 늦게 도착한 연결을 알아보는 데 쓴다. */
+    private var spotifyToken = 0
 
     /** 울리기 시작할 때 읽어 둔 설정(다시 알림 간격, 소리 커지는 시간). */
     private var settings = AppSettings()
@@ -240,6 +246,8 @@ class AlarmRingingService : Service() {
         when (alarm?.soundType) {
             AlarmSound.MUSIC_APP -> startMusicApp()
             AlarmSound.RINGTONE, AlarmSound.FILE -> playAlarmSound(alarm.soundUri?.let(Uri::parse))
+            AlarmSound.BUILTIN -> playAlarmSound(AlarmSound.builtin(alarm.soundUri)?.let { AlarmSound.resourceUri(this, it.resId) })
+            AlarmSound.SPOTIFY -> startSpotify(alarm.soundUri)
             else -> playAlarmSound(null)
         }
     }
@@ -276,6 +284,16 @@ class AlarmRingingService : Service() {
      * [MUSIC_CHECK_MS] 뒤에도 아무 음악이 안 나오면(앱이 없음, 인터넷 끊김, 잠금 해제 전 등) 기본 알람음으로 울린다.
      */
     private fun startMusicApp() {
+        beginMediaVolume(MUSIC_CHECK_MS)
+        sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        Log.i(TAG, "음악 앱에 재생 신호 보냄 (미디어 볼륨 $musicVolumeBefore → 최대 $musicTarget)")
+    }
+
+    /**
+     * 음악 앱·Spotify용: 미디어 볼륨을 작게 해 두고 점점 키운다.
+     * [checkAfterMs] 뒤에 음악이 안 나오고 있으면 기본 알람음으로 바꾼다.
+     */
+    private fun beginMediaVolume(checkAfterMs: Long) {
         val audio = getSystemService(AudioManager::class.java)
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val alarmRatio = audio.getStreamVolume(AudioManager.STREAM_ALARM).toFloat() /
@@ -285,10 +303,38 @@ class AlarmRingingService : Service() {
         musicVolumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         volumeStep = 0
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, musicVolumeAt(0), 0)
-        sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
         handler.postDelayed(musicRamp, RAMP_INTERVAL_MS)
-        handler.postDelayed(musicCheck, MUSIC_CHECK_MS)
-        Log.i(TAG, "음악 앱에 재생 신호 보냄 (미디어 볼륨 $musicVolumeBefore → 최대 $musicTarget)")
+        handler.postDelayed(musicCheck, checkAfterMs)
+    }
+
+    /**
+     * Spotify 플레이리스트: Spotify 앱에 붙어서 고른 플레이리스트를 섞어 재생한다.
+     * 연결이 안 되거나(앱 없음, 로그인 풀림, Premium 아님 등) [SPOTIFY_CHECK_MS] 안에 음악이 안 나오면 기본 알람음.
+     */
+    private fun startSpotify(uri: String?) {
+        if (uri == null || !SpotifyRemote.isConfigured) {
+            playAlarmSound(null)
+            return
+        }
+        beginMediaVolume(SPOTIFY_CHECK_MS)
+        val token = ++spotifyToken
+        // 서비스가 먼저 끝나도 연결이 엉키지 않게 앱 전체 context로 붙는다.
+        SpotifyRemote.connect(applicationContext, showAuth = false) { remote, error ->
+            if (token != spotifyToken || musicVolumeBefore == null) {
+                // 이미 껐거나 기본 알람음으로 넘어간 뒤 늦게 연결됨 → 틀지 않고 바로 끊는다.
+                remote?.let(SpotifyRemote::disconnect)
+                return@connect
+            }
+            if (remote == null) {
+                Log.w(TAG, "Spotify 연결 실패 → 기본 알람음: ${SpotifyRemote.describe(error)}")
+                stopMusicApp(pause = false)
+                playAlarmSound(null)
+                return@connect
+            }
+            spotify = remote
+            SpotifyRemote.play(remote, uri)
+            Log.i(TAG, "Spotify 재생 요청: $uri (미디어 볼륨 $musicVolumeBefore → 최대 $musicTarget)")
+        }
     }
 
     private fun musicVolumeAt(step: Int): Int = Math.round(musicTarget * rampVolume(step)).coerceIn(1, musicTarget)
@@ -306,9 +352,9 @@ class AlarmRingingService : Service() {
     private val musicCheck = Runnable {
         if (musicVolumeBefore == null) return@Runnable
         if (getSystemService(AudioManager::class.java).isMusicActive) {
-            Log.i(TAG, "음악 앱 재생 확인")
+            Log.i(TAG, "음악 재생 확인")
         } else {
-            Log.w(TAG, "${MUSIC_CHECK_MS / 1000}초 동안 음악이 안 나와서 기본 알람음으로 울림")
+            Log.w(TAG, "음악이 안 나와서 기본 알람음으로 울림")
             stopMusicApp(pause = false)
             playAlarmSound(null)
         }
@@ -318,10 +364,15 @@ class AlarmRingingService : Service() {
     private fun stopMusicApp(pause: Boolean = true) {
         handler.removeCallbacks(musicRamp)
         handler.removeCallbacks(musicCheck)
+        spotifyToken++ // 아직 연결 중인 Spotify가 나중에 붙어도 틀지 않게
+        val remote = spotify
+        spotify = null
+        // Spotify는 이 폰에서 소리가 안 나도(다른 기기로 재생 등) 항상 멈춘다.
+        remote?.let(SpotifyRemote::pauseAndDisconnect)
         val before = musicVolumeBefore ?: return
         musicVolumeBefore = null
         val audio = getSystemService(AudioManager::class.java)
-        if (pause && audio.isMusicActive) sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        if (remote == null && pause && audio.isMusicActive) sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
     }
 
@@ -452,6 +503,9 @@ class AlarmRingingService : Service() {
 
         /** 음악 앱에 재생 신호를 보낸 뒤 이 시간 안에 음악이 안 나오면 기본 알람음으로. */
         private const val MUSIC_CHECK_MS = 10_000L
+
+        /** Spotify는 앱을 깨우고 연결하는 데 시간이 더 걸려서 조금 더 기다린다. */
+        private const val SPOTIFY_CHECK_MS = 15_000L
 
         /** 아무도 끄지 않으면 이 시간 뒤 자동으로 멈춘다. */
         private const val AUTO_STOP_MS = 10 * 60_000L
