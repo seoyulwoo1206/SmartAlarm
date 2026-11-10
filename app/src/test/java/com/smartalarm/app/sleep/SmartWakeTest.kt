@@ -1,56 +1,82 @@
 package com.smartalarm.app.sleep
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmartWakeTest {
-    @Test
-    fun `측정 시작 직후 자리 잡는 뒤척임으로는 일찍 깨우지 않는다`() {
-        val target = 7 * 60 * 60_000L
-        val now = target - 20 * 60_000L
-        assertFalse(SmartWake.shouldWake(listOf(5, 5), now, target, 30, trackedMinutes = 1))
-        assertTrue(SmartWake.shouldWake(listOf(5, 5), now, target, 30, trackedMinutes = 25))
-    }
-
     private val target = 7 * 3_600_000L // 7:00 (기준 시각만 맞으면 됨)
     private fun minutesBefore(m: Int) = target - m * 60_000L
 
+    /** 큰 뒤척임 + 작은 뒤척임이 이어지는 5분(보통 기준에서 깨워야 하는 모양). */
+    private val restless = listOf(0, 0, 0, 0, 25, 0, 0, 6, 0, 0)
+
     @Test
-    fun `구간 안에서 뒤척이면 깨운다`() {
-        assertTrue(SmartWake.shouldWake(listOf(0, 0, 1, 4), minutesBefore(12), target, 30))
+    fun `측정 시작 직후 자리 잡는 뒤척임으로는 일찍 깨우지 않는다`() {
+        assertFalse(SmartWake.shouldWake(restless, minutesBefore(20), target, 30, trackedMinutes = 1))
+        assertTrue(SmartWake.shouldWake(restless, minutesBefore(20), target, 30, trackedMinutes = 25))
+    }
+
+    @Test
+    fun `뒤척임이 이어지면 깨운다`() {
+        assertTrue(SmartWake.shouldWake(restless, minutesBefore(12), target, 30))
+        assertTrue(SmartWake.shouldWake(listOf(0, 0, 0, 0, 0, 0, 7, 0, 8, 6), minutesBefore(12), target, 30))
     }
 
     @Test
     fun `구간 안이라도 조용하면(깊은 잠) 기다린다`() {
-        assertFalse(SmartWake.shouldWake(listOf(0, 0, 0, 0), minutesBefore(12), target, 30))
+        assertFalse(SmartWake.shouldWake(List(10) { 0 }, minutesBefore(12), target, 30))
     }
 
     @Test
-    fun `한두 번 미세한 움직임은 얕은 잠으로 보지 않는다`() {
-        assertFalse(SmartWake.shouldWake(listOf(0, 5, 0, 2), minutesBefore(12), target, 30))
+    fun `움찔거림이나 바깥 진동 몇 번은 얕은 잠으로 보지 않는다`() {
+        // 예전 기준에서는 1분에 3번만 튀어도 깨웠다.
+        assertFalse(SmartWake.shouldWake(listOf(0, 0, 3, 0, 4, 0, 2, 0, 4, 3), minutesBefore(12), target, 30))
+    }
+
+    @Test
+    fun `큰 뒤척임 한 번만으로는 보통 기준에서 깨우지 않는다`() {
+        val once = listOf(0, 0, 0, 0, 0, 0, 0, 30, 0, 0)
+        assertFalse(SmartWake.shouldWake(once, minutesBefore(12), target, 30, level = SmartWake.LEVEL_NORMAL))
+        assertTrue(SmartWake.shouldWake(once, minutesBefore(12), target, 30, level = SmartWake.LEVEL_SENSITIVE))
+    }
+
+    @Test
+    fun `뒤척임이 끝나고 다시 조용해졌으면 기다린다`() {
+        val calmedDown = listOf(25, 8, 30, 6, 0, 0, 0, 0, 0, 0)
+        assertFalse(SmartWake.shouldWake(calmedDown, minutesBefore(12), target, 30))
+    }
+
+    @Test
+    fun `기준을 느긋하게 하면 더 많이 움직여야 깨운다`() {
+        assertTrue(SmartWake.shouldWake(restless, minutesBefore(10), target, 30, level = SmartWake.LEVEL_NORMAL))
+        assertFalse(SmartWake.shouldWake(restless, minutesBefore(10), target, 30, level = SmartWake.LEVEL_RELAXED))
+        val veryRestless = listOf(0, 0, 25, 0, 0, 30, 0, 0, 7, 0)
+        assertTrue(SmartWake.shouldWake(veryRestless, minutesBefore(10), target, 30, level = SmartWake.LEVEL_RELAXED))
     }
 
     @Test
     fun `구간 시작 전에는 뒤척여도 깨우지 않는다`() {
-        assertFalse(SmartWake.shouldWake(listOf(10, 10), minutesBefore(31), target, 30))
-        assertTrue(SmartWake.shouldWake(listOf(10, 10), minutesBefore(30), target, 30))
+        assertFalse(SmartWake.shouldWake(restless, minutesBefore(31), target, 30))
+        assertTrue(SmartWake.shouldWake(restless, minutesBefore(30), target, 30))
     }
 
     @Test
     fun `기상 시각이 되면 이 판단은 끝 (정해진 알람이 울린다)`() {
-        assertFalse(SmartWake.shouldWake(listOf(10, 10), target, target, 30))
-    }
-
-    @Test
-    fun `기준을 느긋하게 하면 더 크게 움직여야 깨운다`() {
-        val spikes = listOf(0, 0, 2, 3)
-        assertTrue(SmartWake.shouldWake(spikes, minutesBefore(10), target, 30, minSpikes = 3))
-        assertFalse(SmartWake.shouldWake(spikes, minutesBefore(10), target, 30, minSpikes = 6))
+        assertFalse(SmartWake.shouldWake(restless, target, target, 30))
     }
 
     @Test
     fun `스마트 알람이 꺼져 있으면 깨우지 않는다`() {
-        assertFalse(SmartWake.shouldWake(listOf(10, 10), minutesBefore(5), target, 0))
+        assertFalse(SmartWake.shouldWake(restless, minutesBefore(5), target, 0))
+    }
+
+    @Test
+    fun `점수 계산`() {
+        assertEquals(0, SmartWake.points(4))
+        assertEquals(1, SmartWake.points(5))
+        assertEquals(2, SmartWake.points(20))
+        assertEquals(3, SmartWake.recentPoints(restless))
     }
 }

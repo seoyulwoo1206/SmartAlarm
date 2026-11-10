@@ -29,6 +29,21 @@ data class SleepSession(
     val mood: Int? = null,
 )
 
+/**
+ * 스마트 알람이 일찍 깨운 순간의 기록. 왜 그때 깨웠는지 나중에 실제 데이터로 기준을 맞추는 데 쓴다.
+ * @property recentSpikes 판단에 쓴 최근 30초 칸들의 뒤척임 수(쉼표로 구분, 오래된 것부터).
+ */
+@Entity(tableName = "smart_wake_events", indices = [Index("sessionId")])
+data class SmartWakeEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val at: Long,
+    val targetAt: Long,
+    val windowMinutes: Int,
+    val level: Int,
+    val recentSpikes: String,
+)
+
 /** 30초마다의 움직임 통계. 기준값 튜닝을 위해 원시 통계를 그대로 남긴다. */
 @Entity(
     tableName = "movement_epochs",
@@ -99,6 +114,21 @@ interface SleepDao {
     @Query("SELECT id FROM sleep_sessions WHERE endedAt >= :since ORDER BY endedAt DESC LIMIT 1")
     suspend fun latestEndedSince(since: Long): Long?
 
+    @Insert
+    suspend fun insertWakeEvent(event: SmartWakeEvent)
+
+    @Query("SELECT * FROM smart_wake_events ORDER BY at")
+    suspend fun allWakeEvents(): List<SmartWakeEvent>
+
+    @Query("SELECT * FROM sleep_sessions ORDER BY startedAt")
+    suspend fun allSessions(): List<SleepSession>
+
+    @Query("SELECT * FROM movement_epochs ORDER BY sessionId, start")
+    suspend fun allEpochs(): List<MovementEpoch>
+
+    @Query("DELETE FROM smart_wake_events WHERE sessionId = :id")
+    suspend fun deleteWakeEvents(id: Long)
+
     @Query("DELETE FROM movement_epochs WHERE sessionId = :id")
     suspend fun deleteEpochs(id: Long)
 
@@ -111,7 +141,7 @@ interface SleepDao {
  * - 알람 DB를 건드리지 않아 기존 알람이 안전하다.
  * - 수면 기록은 개인적인 정보라 잠금을 풀어야 읽을 수 있는 일반 저장소에 둔다.
  */
-@Database(entities = [SleepSession::class, MovementEpoch::class], version = 2, exportSchema = false)
+@Database(entities = [SleepSession::class, MovementEpoch::class, SmartWakeEvent::class], version = 3, exportSchema = false)
 abstract class SleepDatabase : RoomDatabase() {
     abstract fun sleepDao(): SleepDao
 
@@ -126,6 +156,18 @@ abstract class SleepDatabase : RoomDatabase() {
             }
         }
 
+        /** 2 → 3: 스마트 알람이 일찍 깨운 기록 표 추가. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `smart_wake_events` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`sessionId` INTEGER NOT NULL, `at` INTEGER NOT NULL, `targetAt` INTEGER NOT NULL, " +
+                        "`windowMinutes` INTEGER NOT NULL, `level` INTEGER NOT NULL, `recentSpikes` TEXT NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_smart_wake_events_sessionId` ON `smart_wake_events` (`sessionId`)")
+            }
+        }
+
         fun get(context: Context): SleepDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -133,7 +175,7 @@ abstract class SleepDatabase : RoomDatabase() {
                     SleepDatabase::class.java,
                     "sleep.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

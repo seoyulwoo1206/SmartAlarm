@@ -63,7 +63,13 @@ class SleepRepository(context: Context) {
         dao.setMood(id, mood.code)
     }
 
+    suspend fun addWakeEvent(sessionId: Long, at: Long, targetAt: Long, windowMinutes: Int, level: Int, spikes: List<Int>) {
+        if (sessionId < 0) return
+        dao.insertWakeEvent(SmartWakeEvent(0, sessionId, at, targetAt, windowMinutes, level, spikes.joinToString(",")))
+    }
+
     suspend fun delete(sessionId: Long) {
+        dao.deleteWakeEvents(sessionId)
         dao.deleteEpochs(sessionId)
         dao.deleteSessionRow(sessionId)
     }

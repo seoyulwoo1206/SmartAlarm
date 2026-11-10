@@ -56,7 +56,7 @@ class SleepTrackingService : Service(), SensorEventListener {
     private lateinit var alarms: AlarmRepository
     private lateinit var sensorManager: SensorManager
 
-    /** 스마트 알람 판단용 최근 30초 칸들(칸 시작 시각, 뒤척임 수). 시각을 같이 둬서 오래된 칸은 버린다. */
+    /** 스마트 알람 판단용 최근 5분의 30초 칸들(칸 시작 시각, 뒤척임 수). 시각을 같이 둬서 오래된 칸은 버린다. */
     private val recentSpikes = ArrayDeque<Pair<Long, Int>>()
 
     /** 시작 요청이 겹쳐도(두 번 누름, 위젯+알림) 한 번만 시작하도록 메인 스레드에서 바로 세우는 표시. */
@@ -78,7 +78,7 @@ class SleepTrackingService : Service(), SensorEventListener {
     /** 측정 시작 때 설정의 뒤척임 기준으로 새로 만든다. */
     @Volatile
     private var accumulator = EpochAccumulator()
-    private var smartWakeSpikes = SmartWake.LIGHT_SLEEP_SPIKES
+    private var smartWakeLevel = SmartWake.LEVEL_NORMAL
     private var sessionId = -1L
 
     override fun onCreate() {
@@ -130,7 +130,7 @@ class SleepTrackingService : Service(), SensorEventListener {
         scope.launch {
             val settings = SettingsRepository(this@SleepTrackingService).getQuickly()
             accumulator = EpochAccumulator(spikeThreshold = settings.spikeThreshold)
-            smartWakeSpikes = settings.smartWakeSpikes
+            smartWakeLevel = settings.smartWakeSpikes
             sessionId = repository.startSession(accumulator.spikeThreshold)
             _state.value = TrackingInfo(sessionId, System.currentTimeMillis())
             SleepWidget.refresh(this@SleepTrackingService)
@@ -171,16 +171,24 @@ class SleepTrackingService : Service(), SensorEventListener {
     private suspend fun checkSmartWake() = smartLock.withLock {
         val now = System.currentTimeMillis()
         // 센서가 한동안 멈췄다 돌아오면 몇 시간 전 칸이 섞일 수 있다. 최근 칸만 쓴다.
-        val spikes = writeLock.withLock {
-            recentSpikes.filter { (start, _) -> now - start <= SmartWake.RECENT_MAX_AGE_MS }.map { it.second }
+        val (latestStart, spikes) = writeLock.withLock {
+            recentSpikes.lastOrNull()?.first to
+                recentSpikes.filter { (start, _) -> now - start <= SmartWake.RECENT_MAX_AGE_MS }.map { it.second }
         }
+        // 가장 최근 칸이 오래됐으면 센서가 멈췄던 것 → 판단하지 않는다(정시 알람은 그대로 울린다).
+        if (latestStart == null || now - latestStart > SmartWake.LATEST_MAX_AGE_MS) return@withLock
         val trackedMinutes = ((now - trackingStartedAt) / 60_000).toInt()
         // 여러 알람이 구간 안이면 가장 이른 것 하나만 깨운다(나머지는 원래 시각에 울리게).
         for ((alarm, target) in alarms.smartTargets().sortedBy { it.second }) {
             if (target in wokenTargets) continue
-            if (SmartWake.shouldWake(spikes, now, target, alarm.smartWindowMinutes, smartWakeSpikes, trackedMinutes)) {
+            if (SmartWake.shouldWake(spikes, now, target, alarm.smartWindowMinutes, smartWakeLevel, trackedMinutes)) {
                 wokenTargets += target
                 alarms.wakeEarly(alarm, target)
+                // 튜닝 근거: 왜 이때 깨웠는지 남긴다(기록 내보내기에 들어감).
+                runCatching {
+                    repository.addWakeEvent(sessionId, now, target, alarm.smartWindowMinutes, smartWakeLevel, spikes)
+                }.onFailure { Log.w(TAG, "스마트 알람 기록 실패", it) }
+                Log.i(TAG, "얕은 잠으로 보고 일찍 깨움: ${(target - now) / 60_000}분 전, 최근 뒤척임=$spikes")
                 break
             }
         }

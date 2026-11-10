@@ -1,6 +1,11 @@
 package com.smartalarm.app.ui
 
 import android.text.format.DateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.smartalarm.app.data.DataExport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -131,6 +136,17 @@ fun SleepHistoryScreen(
     val cycle by produceState<CycleEstimate?>(null, sessions?.size) {
         value = runCatching { repository.refreshPersonalCycle(SettingsRepository(context)) }.getOrNull()
     }
+    val scope = rememberCoroutineScope()
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+    // 기록 내보내기: 저장할 곳(다운로드 폴더 등)을 고르게 하고 zip으로 쓴다.
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exportMessage = "내보내는 중…"
+        scope.launch {
+            exportMessage = runCatching { withContext(Dispatchers.IO) { DataExport.write(context, uri) } }
+                .fold({ n -> "밤 ${n}개 기록을 저장했어요." }, { e -> "저장하지 못했어요: ${e.message}" })
+        }
+    }
     Scaffold { padding ->
         LazyColumn(
             modifier = Modifier
@@ -160,6 +176,19 @@ fun SleepHistoryScreen(
             items(list.orEmpty(), key = { it.id }) { s ->
                 val score by produceState<Int?>(null, s.id, s.endedAt) { value = repository.report(s)?.score }
                 SessionRow(s, score, isTracking = tracking?.sessionId == s.id, onClick = { onOpen(s.id) })
+            }
+            if (!list.isNullOrEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        OutlinedButton(onClick = { exporter.launch(DataExport.fileName()) }) { Text("기록 내보내기") }
+                        Text(
+                            exportMessage ?: "밤마다의 움직임 기록을 파일 하나(zip)로 저장해요. " +
+                                "컴퓨터로 옮겨서 스마트 알람 기준을 맞추는 데 써요. 인터넷으로 보내지 않아요.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

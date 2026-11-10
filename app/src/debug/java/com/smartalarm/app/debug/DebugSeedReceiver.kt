@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.smartalarm.app.alarm.AlarmRingingService
+import com.smartalarm.app.data.AlarmRepository
+import com.smartalarm.app.data.AppDatabase
 import com.smartalarm.app.data.MovementEpoch
 import com.smartalarm.app.data.SleepDatabase
 import com.smartalarm.app.data.SleepSession
@@ -13,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.random.Random
 
@@ -22,11 +25,37 @@ import kotlin.random.Random
  *
  * 알람을 지금 바로 울리기(기다리지 않고 울림·기상 확인 테스트):
  * adb shell am broadcast -a com.smartalarm.app.debug.RING_NOW --el alarm_id 1 -n com.smartalarm.app/.debug.DebugSeedReceiver
+ *
+ * 알람 하나를 지금부터 N분 뒤(스마트 구간 W분)로 바꾸기(스마트 알람 시험용):
+ * adb shell am broadcast -a com.smartalarm.app.debug.SET_ALARM --el alarm_id 1 --ei in_minutes 25 --ei window 30 -n com.smartalarm.app/.debug.DebugSeedReceiver
  */
 class DebugSeedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_RING_NOW) {
             AlarmRingingService.start(context, intent.getLongExtra("alarm_id", -1), System.currentTimeMillis())
+            return
+        }
+        if (intent.action == ACTION_SET_ALARM) {
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val repo = AlarmRepository(context)
+                    val alarm = AppDatabase.get(context).alarmDao().get(intent.getLongExtra("alarm_id", -1)) ?: return@launch
+                    val at = LocalDateTime.now().plusMinutes(intent.getIntExtra("in_minutes", 25).toLong())
+                    repo.save(
+                        alarm.copy(
+                            hour = at.hour,
+                            minute = at.minute,
+                            repeatDays = 0,
+                            smartWindowMinutes = intent.getIntExtra("window", 30),
+                            enabled = true,
+                        ),
+                    )
+                    Log.i("DebugSeed", "알람 ${alarm.id} → ${at.hour}:${at.minute}")
+                } finally {
+                    pending.finish()
+                }
+            }
             return
         }
         if (intent.action != ACTION) return
@@ -75,5 +104,6 @@ class DebugSeedReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION = "com.smartalarm.app.debug.SEED_SLEEP"
         const val ACTION_RING_NOW = "com.smartalarm.app.debug.RING_NOW"
+        const val ACTION_SET_ALARM = "com.smartalarm.app.debug.SET_ALARM"
     }
 }
