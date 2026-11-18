@@ -6,6 +6,8 @@ import com.smartalarm.app.sleep.CycleEstimator
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
 import com.smartalarm.app.sleep.Mood
+import com.smartalarm.app.sleep.MovementFilter
+import com.smartalarm.app.sleep.SleepStages
 import com.smartalarm.app.sleep.NightReport
 import com.smartalarm.app.sleep.SleepQuality
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +26,7 @@ class SleepRepository(context: Context) {
         val end = session.endedAt ?: return null
         val epochs = dao.epochs(session.id)
         if (epochs.isEmpty()) return null
-        return SleepQuality.analyze(session.startedAt, end, epochs.map { it.spikeCount })
+        return SleepQuality.analyze(session.startedAt, end, SleepStages.analyze(epochs.map { it.toNightEpoch() }))
     }
 
     /** [from, to) 사이에 일어난 밤들의 분석 결과. */
@@ -34,7 +36,10 @@ class SleepRepository(context: Context) {
     /** 최근 밤들로 내 수면 주기를 추정한다. */
     suspend fun estimateCycle(): CycleEstimate {
         val nights = dao.recentLongSessions(CycleEstimator.MIN_NIGHT_MINUTES * 60_000L, CycleEstimator.MAX_NIGHTS)
-        val perNight = nights.mapNotNull { s -> CycleEstimator.estimateNight(dao.epochs(s.id).map { it.spikeCount }) }
+        // 주변 진동을 뺀 내 움직임으로 주기를 찾는다.
+        val perNight = nights.mapNotNull { s ->
+            CycleEstimator.estimateNight(MovementFilter.ownSpikes(dao.epochs(s.id).map { it.toNightEpoch() }))
+        }
         return CycleEstimator.combine(perNight, nights.size)
     }
 

@@ -64,6 +64,40 @@ class AlarmRingingService : Service() {
     private var musicVolumeBefore: Int? = null
     private var musicTarget = 1
 
+    /** 잘 깨게 하기: [ESCALATE_MS] 동안 안 끄면 기본 알람음 큰 소리 + 강한 진동으로 바꾼다. 바꾸기 전 알람 볼륨(되돌릴 값). */
+    private var alarmVolumeBefore: Int? = null
+    private val escalate = Runnable {
+        if (RingingState.current.value == null) return@Runnable
+        Log.w(TAG, "${ESCALATE_MS / 1000}초 동안 안 꺼서 기본 알람음 큰 소리 + 강한 진동으로 바꿈")
+        val audio = getSystemService(AudioManager::class.java)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val loud = Math.round(max * ESCALATE_VOLUME_RATIO).coerceAtLeast(1)
+        val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        if (current < loud) {
+            alarmVolumeBefore = current
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, loud, 0)
+        }
+        // 잔잔한 음악·Spotify·음악 앱·내 파일 → 기본 알람음으로. 이미 알람음이면 그대로 최대로.
+        soundJob?.cancel()
+        stopMusicApp()
+        handler.removeCallbacks(volumeRamp)
+        if (gentleSound || player == null) {
+            player?.let {
+                runCatching { it.stop() }
+                it.release()
+            }
+            player = null
+            playAlarmSound(null)
+        }
+        handler.removeCallbacks(volumeRamp)
+        player?.setVolume(1f, 1f)
+        vibrator?.cancel()
+        startVibration(strong = true)
+    }
+
+    /** 고른 소리가 잔잔한 것(기상 음악·Spotify·음악 앱·내 파일)인지. */
+    private var gentleSound = false
+
     /** Spotify 플레이리스트를 트는 중이면 연결, 아니면 null. */
     private var spotify: SpotifyAppRemote? = null
     /** 연결 요청마다 올린다. 끈 뒤 늦게 도착한 연결을 알아보는 데 쓴다. */
@@ -159,6 +193,8 @@ class AlarmRingingService : Service() {
         }
         handler.removeCallbacks(autoStop)
         handler.postDelayed(autoStop, AUTO_STOP_MS)
+        handler.removeCallbacks(escalate)
+        handler.postDelayed(escalate, ESCALATE_MS)
         Log.i(TAG, "울림 시작: id=$alarmId")
 
         // 소리부터 낸 다음, 다음 회차 예약과 이름 표시를 처리한다.
@@ -243,6 +279,7 @@ class AlarmRingingService : Service() {
     }
 
     private fun startSound(alarm: Alarm?) {
+        gentleSound = alarm?.soundType in GENTLE_TYPES
         when (alarm?.soundType) {
             AlarmSound.MUSIC_APP -> startMusicApp()
             AlarmSound.RINGTONE, AlarmSound.FILE -> playAlarmSound(alarm.soundUri?.let(Uri::parse))
@@ -409,7 +446,7 @@ class AlarmRingingService : Service() {
         }
     }
 
-    private fun startVibration() {
+    private fun startVibration(strong: Boolean = false) {
         val v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             getSystemService(VibratorManager::class.java).defaultVibrator
         } else {
@@ -417,7 +454,15 @@ class AlarmRingingService : Service() {
             getSystemService(Vibrator::class.java)
         }
         if (!v.hasVibrator()) return
-        val effect = VibrationEffect.createWaveform(VIBRATION_PATTERN, 0)
+        val effect = if (strong) {
+            if (v.hasAmplitudeControl()) {
+                VibrationEffect.createWaveform(STRONG_VIBRATION_PATTERN, STRONG_VIBRATION_AMPLITUDES, 0)
+            } else {
+                VibrationEffect.createWaveform(STRONG_VIBRATION_PATTERN, 0)
+            }
+        } else {
+            VibrationEffect.createWaveform(VIBRATION_PATTERN, 0)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
         } else {
@@ -428,6 +473,12 @@ class AlarmRingingService : Service() {
     }
 
     private fun releaseSoundAndVibration() {
+        handler.removeCallbacks(escalate)
+        alarmVolumeBefore?.let {
+            getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, it, 0)
+        }
+        alarmVolumeBefore = null
+        gentleSound = false
         soundJob?.cancel()
         soundJob = null
         stopMusicApp()
@@ -515,6 +566,14 @@ class AlarmRingingService : Service() {
         private const val RAMP_START = 0.15f
 
         private val VIBRATION_PATTERN = longArrayOf(0, 800, 600)
+        private val STRONG_VIBRATION_PATTERN = longArrayOf(0, 1_000, 250)
+        private val STRONG_VIBRATION_AMPLITUDES = intArrayOf(0, 255, 0)
+
+        /** 이 시간 동안 안 끄면 더 세게 울린다. */
+        private const val ESCALATE_MS = 120_000L
+        /** 더 세게 울릴 때 알람 볼륨을 적어도 최대의 이만큼으로(끄면 원래대로). */
+        private const val ESCALATE_VOLUME_RATIO = 0.8f
+        private val GENTLE_TYPES = setOf(AlarmSound.BUILTIN, AlarmSound.SPOTIFY, AlarmSound.MUSIC_APP, AlarmSound.FILE)
         private val ALARM_AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)

@@ -57,13 +57,13 @@ class SleepStagesTest {
     }
 
     @Test
-    fun `작은 움직임 주변 5분은 얕은 잠`() {
-        val spikes = MutableList(60) { 0 }.apply { this[30] = 3 }
+    fun `뒤척임이 잦은 곳은 얕은 잠, 멀리는 깊은 잠`() {
+        // 2시간 중 가운데 10분 동안 1분마다 뒤척임
+        val spikes = MutableList(240) { 0 }.apply { for (i in 110..130 step 2) this[i] = 12 }
         val stages = SleepStages.estimate(spikes)
-        assertEquals(SleepStage.LIGHT, stages[30])
-        assertEquals(SleepStage.LIGHT, stages[20])
-        assertEquals(SleepStage.DEEP, stages[19])
-        assertEquals(SleepStage.DEEP, stages[41])
+        assertEquals(SleepStage.LIGHT, stages[120])
+        assertEquals(SleepStage.DEEP, stages[20])
+        assertEquals(SleepStage.DEEP, stages[230])
     }
 
     @Test

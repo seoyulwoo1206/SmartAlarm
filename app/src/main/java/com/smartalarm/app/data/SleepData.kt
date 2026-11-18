@@ -1,6 +1,7 @@
 package com.smartalarm.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -14,6 +15,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.smartalarm.app.sleep.Epoch
+import com.smartalarm.app.sleep.NightEpoch
 import kotlinx.coroutines.flow.Flow
 
 /** 하룻밤 수면 측정 한 번. */
@@ -57,10 +59,16 @@ data class MovementEpoch(
     val meanDelta: Float,
     val maxDelta: Float,
     val spikeCount: Int,
+    /** 폰이 기운 최대 각도(도). DB v4 전 기록은 -1(모름). */
+    @ColumnInfo(defaultValue = "-1") val tiltDeg: Float = Epoch.UNKNOWN_TILT,
+    /** 화면을 쓰고 있었는지(깨어 있음). */
+    @ColumnInfo(defaultValue = "0") val screenOn: Boolean = false,
 ) {
+    fun toNightEpoch() = NightEpoch(start, spikeCount, tiltDeg, screenOn)
+
     companion object {
         fun of(sessionId: Long, e: Epoch) =
-            MovementEpoch(sessionId, e.start, e.sampleCount, e.meanDelta, e.maxDelta, e.spikeCount)
+            MovementEpoch(sessionId, e.start, e.sampleCount, e.meanDelta, e.maxDelta, e.spikeCount, e.tiltDeg, e.screenOn)
     }
 }
 
@@ -141,7 +149,7 @@ interface SleepDao {
  * - 알람 DB를 건드리지 않아 기존 알람이 안전하다.
  * - 수면 기록은 개인적인 정보라 잠금을 풀어야 읽을 수 있는 일반 저장소에 둔다.
  */
-@Database(entities = [SleepSession::class, MovementEpoch::class, SmartWakeEvent::class], version = 3, exportSchema = false)
+@Database(entities = [SleepSession::class, MovementEpoch::class, SmartWakeEvent::class], version = 4, exportSchema = false)
 abstract class SleepDatabase : RoomDatabase() {
     abstract fun sleepDao(): SleepDao
 
@@ -168,6 +176,14 @@ abstract class SleepDatabase : RoomDatabase() {
             }
         }
 
+        /** 3 → 4: 30초 칸마다 폰 기울기·화면 사용 칸 추가. 예전 기록은 기울기 모름(-1). */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE movement_epochs ADD COLUMN tiltDeg REAL NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE movement_epochs ADD COLUMN screenOn INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun get(context: Context): SleepDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -175,7 +191,7 @@ abstract class SleepDatabase : RoomDatabase() {
                     SleepDatabase::class.java,
                     "sleep.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

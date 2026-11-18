@@ -58,6 +58,10 @@ object SleepChartColors {
 
     // 뒤척임 선은 수면 상태 띠(앰버)와 헷갈리지 않게 따뜻한 회색.
     val movement = Color(0xFFB8AFA3)
+    /** 주변 진동으로 보고 뺀 흔들림(아주 옅게). */
+    val external = Color(0xFF4A4050)
+    /** 잠의 깊이 곡선. */
+    val curve = Color(0xFFF6C978)
 
     fun stage(stage: SleepStage): Color = when (stage) {
         SleepStage.DEEP -> Color(0xFF8A5A10)
@@ -66,12 +70,22 @@ object SleepChartColors {
     }
 }
 
-/** 그래프에 그릴 30초 칸 하나. */
-data class ChartEpoch(val start: Long, val spikes: Int, val stage: SleepStage)
+/**
+ * 그래프에 그릴 30초 칸 하나.
+ * @param spikes 내 뒤척임(주변 진동을 뺀 값), @param external 주변 진동으로 보고 뺀 흔들림,
+ * @param depth 잠의 깊이 0(깸)~1(깊은 잠), 부드럽게 다듬은 값.
+ */
+data class ChartEpoch(
+    val start: Long,
+    val spikes: Int,
+    val stage: SleepStage,
+    val depth: Float = 0.5f,
+    val external: Int = 0,
+)
 
 /**
- * 위: 뒤척임 강도(선 + 옅은 면), 아래: 수면 상태 추정 띠, 맨 아래: 시각 눈금.
- * 누르거나 끌면 그 시각의 값을 위쪽에 보여 준다.
+ * 위: 잠의 깊이 곡선(위가 깸, 아래가 깊은 잠) + 바닥의 뒤척임 눈금, 아래: 수면 상태 추정 띠, 맨 아래: 시각 눈금.
+ * 누르거나 끌면 그 시각의 값을 위쪽에 보여 준다. 측정이 끊긴 구간은 잇지 않는다.
  */
 @Composable
 fun SleepChart(
@@ -85,9 +99,9 @@ fun SleepChart(
     val measurer = rememberTextMeasurer()
     var selected by remember(epochs) { mutableStateOf<Int?>(null) }
     val span = (endMillis - startMillis).coerceAtLeast(60_000L)
-    // 아주 큰 한두 번의 움직임 때문에 나머지가 납작해지지 않도록 상위 5% 값을 위쪽 끝으로.
-    val yMax = remember(epochs) {
-        val sorted = epochs.map { it.spikes }.sorted()
+    // 뒤척임 눈금 높이: 아주 큰 한두 번 때문에 나머지가 납작해지지 않게 상위 5% 값을 최대로.
+    val tickMax = remember(epochs) {
+        val sorted = epochs.map { it.spikes }.filter { it > 0 }.sorted()
         (sorted.getOrNull((sorted.size * 0.95).toInt().coerceAtMost(sorted.size - 1)) ?: 0).coerceAtLeast(5)
     }
 
@@ -103,7 +117,8 @@ fun SleepChart(
             text = if (sel == null) {
                 "그래프를 누르면 그 시각의 상태를 볼 수 있어요"
             } else {
-                "${timeLabel(sel.start)} · ${sel.stage.label} · 뒤척임 ${sel.spikes}"
+                "${timeLabel(sel.start)} · ${sel.stage.label} · 뒤척임 ${sel.spikes}" +
+                    if (sel.external > 0) " · 주변 진동 ${sel.external}" else ""
             },
             color = if (sel == null) SleepChartColors.inkMuted else SleepChartColors.inkPrimary,
             fontSize = 14.sp,
@@ -137,41 +152,68 @@ fun SleepChart(
             val plotH = size.height - axisH - bandH - gap
             val w = size.width
             fun x(t: Long) = ((t - startMillis).toFloat() / span) * w
-            fun y(v: Int) = plotH - (v.coerceAtMost(yMax).toFloat() / yMax) * plotH
+            val curveTop = 6.dp.toPx()
+            val tickH = 18.dp.toPx()
+            val curveBottom = plotH - tickH - 4.dp.toPx()
+            fun yDepth(d: Float) = curveTop + d.coerceIn(0f, 1f) * (curveBottom - curveTop)
 
-            // 가로 보조선(반, 끝)과 바닥선
-            drawLine(SleepChartColors.grid, Offset(0f, 0f), Offset(w, 0f), 1f)
-            drawLine(SleepChartColors.grid, Offset(0f, plotH / 2), Offset(w, plotH / 2), 1f)
+            // 가로 보조선(깸, 가운데, 깊은 잠)과 바닥선
+            drawLine(SleepChartColors.grid, Offset(0f, curveTop), Offset(w, curveTop), 1f)
+            drawLine(SleepChartColors.grid, Offset(0f, (curveTop + curveBottom) / 2), Offset(w, (curveTop + curveBottom) / 2), 1f)
+            drawLine(SleepChartColors.grid, Offset(0f, curveBottom), Offset(w, curveBottom), 1f)
             drawLine(SleepChartColors.baseline, Offset(0f, plotH), Offset(w, plotH), 1f)
 
-            // 뒤척임: 2px 선 + 10% 면. 긴 밤은 5분씩 묶어 그 구간의 최댓값으로 그려서 선이 빽빽하지 않게.
+            // 잠의 깊이 곡선: 측정이 끊기지 않은 구간마다 부드러운 곡선(캣멀-롬 → 베지에)으로 잇는다.
             if (epochs.isNotEmpty()) {
-                val line = Path()
-                val area = Path()
-                val bucket = if (epochs.size > 120) 10 else 1
-                val points = epochs.chunked(bucket).map { group ->
-                    ChartEpoch(group.first().start + (group.size - 1) * 15_000L, group.maxOf { it.spikes }, group.first().stage)
+                val segments = mutableListOf<MutableList<Offset>>()
+                // 점이 너무 빽빽하면 곡선이 거칠어 보이므로 약 3px마다 하나로 묶는다(이미 부드럽게 다듬은 값이라 평균).
+                val pxPerEpoch = w * 30_000f / span
+                val group = (3f / pxPerEpoch).toInt().coerceAtLeast(1)
+                var prevStart = Long.MIN_VALUE
+                var bucket = mutableListOf<ChartEpoch>()
+                fun flush() {
+                    if (bucket.isEmpty()) return
+                    val mid = bucket[bucket.size / 2].start + 15_000
+                    segments.last().add(Offset(x(mid), yDepth(bucket.map { it.depth }.average().toFloat())))
+                    bucket = mutableListOf()
                 }
-                points.forEachIndexed { i, e ->
-                    val px = x(e.start + 15_000)
-                    val py = y(e.spikes)
-                    if (i == 0) {
-                        line.moveTo(px, py)
-                        area.moveTo(px, plotH)
-                        area.lineTo(px, py)
-                    } else {
-                        line.lineTo(px, py)
-                        area.lineTo(px, py)
+                epochs.forEach { e ->
+                    if (segments.isEmpty() || e.start - prevStart > GAP_MILLIS) {
+                        flush()
+                        segments.add(mutableListOf())
+                    }
+                    bucket.add(e)
+                    if (bucket.size >= group) flush()
+                    prevStart = e.start
+                }
+                flush()
+                segments.filter { it.isNotEmpty() }.forEach { pts ->
+                    val line = smoothPath(pts)
+                    val area = smoothPath(pts).apply {
+                        lineTo(pts.last().x, curveBottom)
+                        lineTo(pts.first().x, curveBottom)
+                        close()
+                    }
+                    drawPath(area, SleepChartColors.curve.copy(alpha = 0.12f))
+                    drawPath(
+                        line,
+                        SleepChartColors.curve,
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+                // 바닥의 뒤척임 눈금: 내 뒤척임은 진하게, 주변 진동으로 뺀 흔들림은 아주 옅게.
+                val tickW = (pxPerEpoch * 0.8f).coerceIn(1f, 3.dp.toPx())
+                epochs.forEach { e ->
+                    val cx = x(e.start + 15_000)
+                    if (e.external > 0 && e.spikes == 0) {
+                        val h = (kotlin.math.ln(1f + e.external) / kotlin.math.ln(1f + tickMax)).coerceIn(0.15f, 1f) * tickH * 0.5f
+                        drawLine(SleepChartColors.external, Offset(cx, plotH), Offset(cx, plotH - h), tickW)
+                    }
+                    if (e.spikes > 0) {
+                        val h = (kotlin.math.ln(1f + e.spikes) / kotlin.math.ln(1f + tickMax)).coerceIn(0.15f, 1f) * tickH
+                        drawLine(SleepChartColors.movement, Offset(cx, plotH), Offset(cx, plotH - h), tickW)
                     }
                 }
-                area.lineTo(x(points.last().start + 15_000), plotH)
-                area.close()
-                drawPath(area, SleepChartColors.movement.copy(alpha = 0.10f))
-                drawPath(
-                    line,
-                    SleepChartColors.movement,
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
             }
 
             // 수면 상태 띠: 같은 상태가 이어지는 구간을 한 칸으로, 칸 사이 2px 간격
@@ -179,7 +221,7 @@ fun SleepChart(
             val surfaceGap = 2.dp.toPx()
             var runStart = 0
             for (i in 1..epochs.size) {
-                if (i == epochs.size || epochs[i].stage != epochs[runStart].stage) {
+                if (i == epochs.size || epochs[i].stage != epochs[runStart].stage || epochs[i].start - epochs[i - 1].start > GAP_MILLIS) {
                     val left = x(epochs[runStart].start)
                     val right = x(epochs[i - 1].start + 30_000)
                     val wRun = (right - left - surfaceGap).coerceAtLeast(1f)
@@ -224,11 +266,17 @@ fun SleepChart(
             selected?.let { epochs.getOrNull(it) }?.let { e ->
                 val sx = x(e.start + 15_000)
                 drawLine(SleepChartColors.inkSecondary, Offset(sx, 0f), Offset(sx, bandTop + bandH), 1f)
-                drawCircle(SleepChartColors.surface, radius = 6.dp.toPx(), center = Offset(sx, y(e.spikes)))
-                drawCircle(SleepChartColors.movement, radius = 4.dp.toPx(), center = Offset(sx, y(e.spikes)))
+                drawCircle(SleepChartColors.surface, radius = 6.dp.toPx(), center = Offset(sx, yDepth(e.depth)))
+                drawCircle(SleepChartColors.curve, radius = 4.dp.toPx(), center = Offset(sx, yDepth(e.depth)))
             }
         }
 
+        Text(
+            "곡선이 위로 갈수록 깨어 있고, 아래로 갈수록 깊이 잔 거예요. 바닥의 짧은 선은 뒤척임이에요.",
+            color = SleepChartColors.inkMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
         // 범례: 색만으로 구분하지 않도록 글자와 함께
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -256,7 +304,7 @@ fun SleepChart(
                         .background(SleepChartColors.movement),
                 )
                 Text(
-                    "뒤척임",
+                    "내 뒤척임",
                     color = SleepChartColors.inkSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(start = 6.dp),
@@ -264,4 +312,28 @@ fun SleepChart(
             }
         }
     }
+}
+
+/** 이보다 오래 칸이 비면 측정이 끊긴 것으로 보고 곡선을 잇지 않는다. */
+private const val GAP_MILLIS = 90_000L
+
+/** 점들을 지나가는 부드러운 곡선(캣멀-롬 스플라인을 베지에로). 위아래로 튀어나가지 않게 조금 느슨하게. */
+private fun smoothPath(pts: List<Offset>): Path {
+    val path = Path()
+    path.moveTo(pts[0].x, pts[0].y)
+    if (pts.size == 1) {
+        path.lineTo(pts[0].x + 1f, pts[0].y)
+        return path
+    }
+    val k = 1f / 6f
+    for (i in 0 until pts.size - 1) {
+        val p0 = pts[maxOf(i - 1, 0)]
+        val p1 = pts[i]
+        val p2 = pts[i + 1]
+        val p3 = pts[minOf(i + 2, pts.size - 1)]
+        val c1 = Offset(p1.x + (p2.x - p0.x) * k, p1.y + (p2.y - p0.y) * k)
+        val c2 = Offset(p2.x - (p3.x - p1.x) * k, p2.y - (p3.y - p1.y) * k)
+        path.cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
+    }
+    return path
 }

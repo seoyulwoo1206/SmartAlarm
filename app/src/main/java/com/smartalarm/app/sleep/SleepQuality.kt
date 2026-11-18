@@ -36,14 +36,15 @@ object SleepQuality {
     const val MIN_SCORED_MINUTES = 3 * 60
     private const val EPOCH_MINUTES = EpochAccumulator.EPOCH_MILLIS / 60_000.0
 
-    /** 이만큼(10분) 연속으로 "깸"이 없으면 잠든 것으로 본다. */
-    private const val ONSET_QUIET_EPOCHS = 20
+    fun analyze(startMillis: Long, endMillis: Long, spikes: List<Int>): NightReport =
+        analyze(startMillis, endMillis, SleepStages.analyze(SleepStages.fromSpikes(spikes, startMillis)))
 
-    fun analyze(startMillis: Long, endMillis: Long, spikes: List<Int>): NightReport {
-        val stages = SleepStages.estimate(spikes)
+    /** 잠든 시각은 [SleepStages.analyze]가 정한다(15분 동안 폰을 안 쓰고 조용해진 때). */
+    fun analyze(startMillis: Long, endMillis: Long, analysis: NightAnalysis): NightReport {
+        val stages = analysis.stages
         val inBed = ((endMillis - startMillis) / 60_000).toInt()
 
-        val onsetIndex = findOnset(stages)
+        val onsetIndex = analysis.onsetIndex
         val afterOnset = if (onsetIndex == null) emptyList() else stages.drop(onsetIndex)
         val fallAsleep = if (onsetIndex == null) inBed else (onsetIndex * EPOCH_MINUTES).roundToInt()
         val awakeAfterOnset = afterOnset.count { it == SleepStage.AWAKE }
@@ -59,14 +60,6 @@ object SleepQuality {
         )
         val score = if (inBed < MIN_SCORED_MINUTES) null else parts.sumOf { it.points }
         return NightReport(startMillis, endMillis, inBed, fallAsleep, asleep, awakenings, deepPercent, score, parts)
-    }
-
-    private fun findOnset(stages: List<SleepStage>): Int? {
-        if (stages.size < ONSET_QUIET_EPOCHS) return null
-        for (i in 0..stages.size - ONSET_QUIET_EPOCHS) {
-            if ((i until i + ONSET_QUIET_EPOCHS).none { stages[it] == SleepStage.AWAKE }) return i
-        }
-        return null
     }
 
     private fun countRuns(stages: List<SleepStage>, stage: SleepStage): Int {

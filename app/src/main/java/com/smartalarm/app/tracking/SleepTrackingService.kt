@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -29,6 +31,8 @@ import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
+import com.smartalarm.app.sleep.MovementFilter
+import com.smartalarm.app.sleep.NightEpoch
 import com.smartalarm.app.sleep.SmartWake
 import com.smartalarm.app.widget.SleepWidget
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +72,28 @@ class SleepTrackingService : Service(), SensorEventListener {
     private val maxStop = Runnable {
         Log.w(TAG, "측정이 너무 길어 자동 종료")
         stopTracking()
+    }
+
+    /** 주변 진동 크기를 재는 데 쓰는 최근 1시간의 칸들. */
+    private val recentEpochs = ArrayDeque<NightEpoch>()
+
+    /**
+     * 화면 사용 감지: 잠금을 풀었거나 화면이 20초 넘게 켜져 있으면 그 칸을 "폰 쓰는 중(깨어 있음)"으로 표시.
+     * 알림 때문에 화면이 잠깐 켜진 건 세지 않는다.
+     */
+    private var interactiveTicks = 0
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_USER_PRESENT) accumulator.markScreenOn()
+        }
+    }
+    private val screenPoll = object : Runnable {
+        override fun run() {
+            val interactive = getSystemService(PowerManager::class.java).isInteractive
+            interactiveTicks = if (interactive) interactiveTicks + 1 else 0
+            if (interactiveTicks >= 2) accumulator.markScreenOn()
+            mainHandler.postDelayed(this, SCREEN_POLL_MS)
+        }
     }
 
     /** 이미 일찍 깨운 기상 시각(같은 알람을 두 번 앞당기지 않게). */
@@ -119,6 +145,14 @@ class SleepTrackingService : Service(), SensorEventListener {
             stopTracking()
             return
         }
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            IntentFilter(Intent.ACTION_USER_PRESENT),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        mainHandler.removeCallbacks(screenPoll)
+        mainHandler.postDelayed(screenPoll, SCREEN_POLL_MS)
         // 화면이 꺼져도 센서 값을 계속 받도록 CPU를 깨워 둔다.
         wakeLock?.let { if (it.isHeld) it.release() }
         mainHandler.removeCallbacks(maxStop)
@@ -160,7 +194,16 @@ class SleepTrackingService : Service(), SensorEventListener {
         scope.launch {
             writeLock.withLock {
                 repository.addEpoch(id, epoch)
-                recentSpikes.addLast(epoch.start to epoch.spikeCount)
+                // 스마트 알람은 주변 진동(기울기 없는 흔들림)을 뺀 내 움직임만 본다.
+                val night = NightEpoch(epoch.start, epoch.spikeCount, epoch.tiltDeg, epoch.screenOn)
+                recentEpochs.addLast(night)
+                while (recentEpochs.size > AMBIENT_EPOCHS) recentEpochs.removeFirst()
+                val own = if (MovementFilter.isUsingPhone(night)) {
+                    SmartWake.BIG_SPIKES // 폰을 쓰는 중 = 이미 깨어 있음
+                } else {
+                    MovementFilter.own(night, MovementFilter.ambientLevel(recentEpochs))
+                }
+                recentSpikes.addLast(epoch.start to own)
                 while (recentSpikes.size > SmartWake.RECENT_EPOCHS) recentSpikes.removeFirst()
             }
             checkSmartWake()
@@ -196,6 +239,7 @@ class SleepTrackingService : Service(), SensorEventListener {
 
     private fun stopTracking() {
         mainHandler.removeCallbacks(maxStop)
+        stopScreenWatch()
         sensorManager.unregisterListener(this)
         val thread = sensorThread
         sensorThread = null
@@ -225,8 +269,14 @@ class SleepTrackingService : Service(), SensorEventListener {
         }
     }
 
+    private fun stopScreenWatch() {
+        mainHandler.removeCallbacks(screenPoll)
+        runCatching { unregisterReceiver(screenReceiver) } // 등록 전이면 무시
+    }
+
     override fun onDestroy() {
         mainHandler.removeCallbacks(maxStop)
+        stopScreenWatch()
         sensorManager.unregisterListener(this)
         sensorThread?.quitSafely()
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -280,6 +330,10 @@ class SleepTrackingService : Service(), SensorEventListener {
 
         /** 끄는 걸 잊어도 이 시간 뒤에는 CPU 깨우기를 놓는다. */
         private const val MAX_TRACKING_MS = 14 * 60 * 60_000L
+
+        /** 주변 진동 크기를 잴 때 보는 최근 칸 수(1시간). */
+        private const val AMBIENT_EPOCHS = 120
+        private const val SCREEN_POLL_MS = 10_000L
 
         private val _state = MutableStateFlow<TrackingInfo?>(null)
         val state: StateFlow<TrackingInfo?> = _state.asStateFlow()

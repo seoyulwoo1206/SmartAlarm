@@ -316,16 +316,19 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
     var showTable by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val spikes = epochs.map { it.spikeCount }
-    val stages = remember(epochs) { SleepStages.estimate(spikes) }
-    val summary = remember(epochs) { SleepStages.summarize(spikes) }
-    val chartEpochs = remember(epochs, stages) {
-        epochs.mapIndexed { i, e -> ChartEpoch(e.start, e.spikeCount, stages[i]) }
+    // 주변 진동을 빼고, 잠들기 전 시간을 나누고, 부드러운 깊이 곡선을 만든다.
+    val analysis = remember(epochs) { SleepStages.analyze(epochs.map { it.toNightEpoch() }) }
+    val stages = analysis.stages
+    val summary = remember(analysis) { SleepStages.summarize(analysis) }
+    val chartEpochs = remember(analysis) {
+        epochs.mapIndexed { i, e ->
+            ChartEpoch(e.start, analysis.ownSpikes[i], stages[i], analysis.depth[i], external = e.spikeCount - analysis.ownSpikes[i])
+        }
     }
-    val report = remember(epochs, session) {
+    val report = remember(analysis, session) {
         val s = session
         val end = s?.endedAt
-        if (s == null || end == null || epochs.isEmpty()) null else SleepQuality.analyze(s.startedAt, end, spikes)
+        if (s == null || end == null || epochs.isEmpty()) null else SleepQuality.analyze(s.startedAt, end, analysis)
     }
 
     Scaffold { padding ->
@@ -393,7 +396,9 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                 item {
                     Text(
                         "폰의 움직임으로 추정한 결과예요. 병원의 수면 검사처럼 뇌파를 재는 것이 아니라서 " +
-                            "실제 수면 단계와 다를 수 있어요. 5분 넘게 거의 움직이지 않은 구간을 \"깊은 잠\"으로 보았어요.",
+                            "실제 수면 단계와 다를 수 있어요. 뒤척임이 뜸하고 오래 조용한 구간을 \"깊은 잠\"으로, " +
+                            "처음으로 15분 동안 폰을 쓰지 않고 조용해진 때를 잠든 시각으로 보았어요. " +
+                            "폰이 기울지 않은 흔들림(옆 침대 진동 등)은 내 뒤척임에서 뺐어요.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -404,7 +409,7 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                     }
                 }
                 if (showTable) {
-                    item { HourlyTable(epochs, stages, is24) }
+                    item { HourlyTable(epochs, analysis.ownSpikes, stages, is24) }
                 }
             }
             item {
@@ -470,7 +475,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
 
 /** 그래프를 보기 어려운 경우를 위한 표: 한 시간마다 뒤척임과 상태별 시간. */
 @Composable
-private fun HourlyTable(epochs: List<MovementEpoch>, stages: List<SleepStage>, is24: Boolean) {
+private fun HourlyTable(epochs: List<MovementEpoch>, own: List<Int>, stages: List<SleepStage>, is24: Boolean) {
     val zone = ZoneId.systemDefault()
     val rows = epochs.indices.groupBy {
         Instant.ofEpochMilli(epochs[it].start).atZone(zone).withMinute(0).withSecond(0).withNano(0)
@@ -485,7 +490,7 @@ private fun HourlyTable(epochs: List<MovementEpoch>, stages: List<SleepStage>, i
             fun mins(s: SleepStage) = "${idx.count { stages[it] == s } / 2}분"
             Row {
                 Text(AlarmFormat.time(hour.hour, 0, is24), modifier = Modifier.weight(1f))
-                Text("${idx.sumOf { epochs[it].spikeCount }}", modifier = Modifier.weight(1f))
+                Text("${idx.sumOf { own[it] }}", modifier = Modifier.weight(1f))
                 Text(mins(SleepStage.DEEP), modifier = Modifier.weight(1f))
                 Text(mins(SleepStage.LIGHT), modifier = Modifier.weight(1f))
                 Text(mins(SleepStage.AWAKE), modifier = Modifier.weight(1f))

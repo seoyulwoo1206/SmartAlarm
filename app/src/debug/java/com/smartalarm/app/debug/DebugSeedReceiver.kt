@@ -84,17 +84,24 @@ class DebugSeedReceiver : BroadcastReceiver() {
             val start = bed.toInstant().toEpochMilli()
             val end = start + sleepMinutes * 60_000L
             val id = dao.insertSession(SleepSession(startedAt = start, endedAt = end, spikeThreshold = 0.3f))
+            val phoneMinutes = random.nextInt(5, 25) // 누워서 폰 보기
+            val restlessMinutes = phoneMinutes + random.nextInt(5, 20) // 그다음 뒤척이며 잠 못 듦
             val epochs = (0 until sleepMinutes * 2).map { i ->
                 val t = start + i * EpochAccumulator.EPOCH_MILLIS
                 val minute = i / 2
-                val spikes = when {
-                    minute < random.nextInt(5, 30) -> random.nextInt(5, 40) // 잠들기 전 뒤척임
-                    minute % 90 in 80..89 && random.nextInt(4) == 0 -> random.nextInt(2, 25) // 주기 끝 얕은 잠
-                    random.nextInt(200) == 0 -> random.nextInt(40, 70) // 가끔 깸
-                    random.nextInt(25) == 0 -> random.nextInt(1, 5)
-                    else -> 0
+                // (뒤척임 수, 폰 기울기): 내 움직임은 폰이 기울고(1도 안팎), 룸메이트 진동은 거의 안 기운다.
+                val (spikes, tilt) = when {
+                    minute < phoneMinutes -> random.nextInt(10, 60) to 25f
+                    minute < restlessMinutes && random.nextInt(3) == 0 -> random.nextInt(5, 40) to 1.2f
+                    minute % 90 in 80..89 && random.nextInt(4) == 0 -> random.nextInt(5, 25) to 0.8f // 주기 끝 얕은 잠
+                    random.nextInt(200) == 0 -> random.nextInt(40, 70) to 2f // 가끔 깸
+                    random.nextInt(15) == 0 -> random.nextInt(3, 30) to 0.05f // 룸메이트 진동
+                    else -> 0 to 0.02f
                 }
-                MovementEpoch(id, t, 600, spikes * 0.01f, if (spikes > 0) 1.5f else 0.02f, spikes)
+                MovementEpoch(
+                    id, t, 600, spikes * 0.01f, if (spikes > 0) 1.5f else 0.02f, spikes,
+                    tiltDeg = tilt, screenOn = minute < phoneMinutes,
+                )
             }
             dao.insertEpochs(epochs)
         }
