@@ -33,8 +33,11 @@
   기능을 커밋한 뒤 `git push`로 올린다(로그인은 Git Credential Manager에 저장됨).
 - **폰 설치용 APK는 GitHub 릴리스로**(2026-11-19 사용자 요청, USB 없이 폰 브라우저에서 내려받아 설치):
   GitHub CLI `C:\Program Files\GitHub CLI\gh.exe`(winget 설치, 사용자 계정으로 로그인됨).
-  `assembleRelease` → `gh release create <날짜 태그> <apk>#SmartAlarm.apk -R seoyulwoo1206/SmartAlarm --target main
-  --title ... --notes-file ...`(노트에 설치 방법·바뀐 것 한국어로). 첫 릴리스: 2026-11-19.
+  2026-11-21부터 **APK만 올리는 공개 저장소** https://github.com/seoyulwoo1206/SmartAlarm-releases 에 올린다
+  (사용자: "로그인 안 했을 때 뜨게"; 비공개 저장소 릴리스는 로그인 안 하면 404). 코드 저장소는 계속 비공개.
+  `assembleRelease` → `gh release create <날짜 태그> <apk>#SmartAlarm.apk -R seoyulwoo1206/SmartAlarm-releases --target main
+  --title ... --notes-file ...`(노트에 설치 방법·바뀐 것 한국어로). 폰에서는 `.../SmartAlarm-releases/releases/latest`.
+  공개 저장소 커밋은 GitHub noreply 이메일로(실제 이메일 노출 방지).
 - 스마트워치: 사용 안 함. 폰 센서만으로 동작해야 한다.
 - 사용 환경: 기숙사 **2층 침대**(룸메이트와 프레임 공유). 폰은 내 매트리스 위, 베개 옆에 둔다.
   룸메이트의 뒤척임이 프레임을 타고 전달되므로, 3단계 판단 로직은 "약하고 전체적인 흔들림"(남의 진동)과
