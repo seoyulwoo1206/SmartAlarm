@@ -121,7 +121,7 @@ fun SleepChart(
                     if (sel.external > 0) " · 주변 진동 ${sel.external}" else ""
             },
             color = if (sel == null) SleepChartColors.inkMuted else SleepChartColors.inkPrimary,
-            fontSize = 14.sp,
+            fontSize = 16.sp,
             modifier = Modifier.padding(bottom = 8.dp),
         )
 
@@ -236,7 +236,7 @@ fun SleepChart(
             }
 
             // 시각 눈금: 시작·끝은 항상, 그 사이는 정시마다(길면 2시간마다). 글자가 겹치면 건너뛴다.
-            val labelStyle = TextStyle(color = SleepChartColors.inkMuted, fontSize = 11.sp)
+            val labelStyle = TextStyle(color = SleepChartColors.inkMuted, fontSize = 13.sp)
             val labelY = size.height - measurer.measure("0", labelStyle).size.height
             val startLabel = measurer.measure(timeLabel(startMillis), labelStyle)
             val endLabel = measurer.measure(timeLabel(endMillis), labelStyle)
@@ -274,7 +274,7 @@ fun SleepChart(
         Text(
             "곡선이 위로 갈수록 깨어 있고, 아래로 갈수록 깊이 잔 거예요. 바닥의 짧은 선은 뒤척임이에요.",
             color = SleepChartColors.inkMuted,
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             modifier = Modifier.padding(top = 8.dp),
         )
         // 범례: 색만으로 구분하지 않도록 글자와 함께
@@ -292,7 +292,7 @@ fun SleepChart(
                     Text(
                         stage.label,
                         color = SleepChartColors.inkSecondary,
-                        fontSize = 13.sp,
+                        fontSize = 15.sp,
                         modifier = Modifier.padding(start = 6.dp),
                     )
                 }
@@ -306,7 +306,7 @@ fun SleepChart(
                 Text(
                     "내 뒤척임",
                     color = SleepChartColors.inkSecondary,
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }

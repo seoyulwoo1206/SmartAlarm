@@ -78,12 +78,12 @@ fun NapDialog(onPick: (minutes: Int) -> Unit, onDismiss: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(option.title, fontSize = 26.sp, fontWeight = FontWeight.Light)
-                                Text(option.description, fontSize = 13.sp, color = AppColors.textSecondary)
+                                Text(option.title, fontSize = 26.sp, fontWeight = FontWeight.Normal)
+                                Text(option.description, fontSize = 15.sp, color = AppColors.textSecondary)
                             }
                             Text(
                                 AlarmFormat.time(wakeAt.hour, wakeAt.minute, is24Hour),
-                                fontSize = 15.sp,
+                                fontSize = 16.sp,
                                 color = AppColors.accent,
                             )
                         }

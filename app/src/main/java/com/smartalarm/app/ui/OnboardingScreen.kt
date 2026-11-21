@@ -149,21 +149,21 @@ private fun Page(page: GuidePage) {
             .padding(horizontal = 28.dp),
     ) {
         Spacer(Modifier.height(32.dp))
-        Text(page.step, fontSize = 15.sp, color = AppColors.accent)
+        Text(page.step, fontSize = 16.sp, color = AppColors.accent)
         Spacer(Modifier.height(8.dp))
         Text(
             page.title,
             fontSize = 34.sp,
             lineHeight = 42.sp,
-            fontWeight = FontWeight.Light,
+            fontWeight = FontWeight.Normal,
             color = AppColors.textPrimary,
         )
         Spacer(Modifier.height(32.dp))
         page.points.forEachIndexed { i, point ->
             if (i > 0) Spacer(Modifier.height(20.dp))
             Row {
-                Text("${i + 1}", fontSize = 16.sp, color = AppColors.accent, modifier = Modifier.padding(end = 14.dp))
-                Text(point, fontSize = 16.sp, lineHeight = 25.sp, color = AppColors.textPrimary)
+                Text("${i + 1}", fontSize = 17.sp, color = AppColors.accent, modifier = Modifier.padding(end = 14.dp))
+                Text(point, fontSize = 17.sp, lineHeight = 26.sp, color = AppColors.textPrimary)
             }
         }
         Spacer(Modifier.height(24.dp))

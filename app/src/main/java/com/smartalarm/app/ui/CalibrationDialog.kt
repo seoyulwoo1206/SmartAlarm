@@ -196,8 +196,8 @@ private fun Recording(
         onDone()
     }
 
-    Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = AppColors.textPrimary)
-    Text("${left}초", fontSize = 56.sp, fontWeight = FontWeight.Light, color = AppColors.accent)
+    Text(title, fontSize = 19.sp, fontWeight = FontWeight.Medium, color = AppColors.textPrimary)
+    Text("${left}초", fontSize = 56.sp, fontWeight = FontWeight.Normal, color = AppColors.accent)
     LinearProgressIndicator(
         progress = { 1f - left / seconds.toFloat() },
         drawStopIndicator = {},

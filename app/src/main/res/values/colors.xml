@@ -6,6 +6,6 @@
     <!-- 홈 화면 위젯 색. ui/theme/AppTheme.kt의 AppColors와 같은 값. -->
     <color name="widget_surface">#FF2C2030</color>
     <color name="widget_text">#FFFFF4E6</color>
-    <color name="widget_text_secondary">#FFC9B6C4</color>
+    <color name="widget_text_secondary">#FFE6D8E2</color>
     <color name="widget_accent">#FFF6B350</color>
 </resources>

@@ -61,7 +61,7 @@ fun WeekBarChart(
                 else -> "${sel.date.format(tooltipDateFormat)} · ${format(value(sel)!!)}"
             },
             color = if (sel == null) SleepChartColors.inkMuted else SleepChartColors.inkPrimary,
-            fontSize = 14.sp,
+            fontSize = 16.sp,
             modifier = Modifier.padding(bottom = 8.dp),
         )
         Canvas(
@@ -86,7 +86,7 @@ fun WeekBarChart(
             val slot = (size.width - axisW) / 7f
             val barW = minOf(24.dp.toPx(), slot * 0.5f)
             val radius = 4.dp.toPx()
-            val axisStyle = TextStyle(color = SleepChartColors.inkMuted, fontSize = 11.sp)
+            val axisStyle = TextStyle(color = SleepChartColors.inkMuted, fontSize = 13.sp)
             fun y(v: Int) = plotBottom - (v.coerceAtMost(maxValue).toFloat() / maxValue) * plotH
 
             // 가로 보조선 + 왼쪽 눈금
@@ -122,7 +122,7 @@ fun WeekBarChart(
                     day.date.format(dayLabelFormat),
                     TextStyle(
                         color = if (isToday) SleepChartColors.inkPrimary else SleepChartColors.inkMuted,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                     ),
                 )
                 drawText(dayLabel, topLeft = Offset(cx - dayLabel.size.width / 2, size.height - dayLabel.size.height))

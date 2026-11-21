@@ -226,7 +226,7 @@ private fun OptionCard(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(time, fontSize = 28.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
+            Text(time, fontSize = 28.sp, fontWeight = FontWeight.Normal, modifier = Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
                 if (recommended) {
                     Text("추천", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)

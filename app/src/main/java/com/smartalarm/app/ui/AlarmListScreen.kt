@@ -246,14 +246,14 @@ private fun NextAlarmSummary(alarms: List<Alarm>, nowMillis: Long) {
     Column(modifier = Modifier.padding(top = 24.dp, bottom = 24.dp)) {
         Text(
             text = if (next == null) "켜진 알람이 없어요" else "다음 알람까지",
-            fontSize = 15.sp,
+            fontSize = 16.sp,
             color = AppColors.textSecondary,
         )
         if (next != null) {
             Text(
                 text = AlarmFormat.remaining(next, nowMillis).removeSuffix(" 뒤"),
                 fontSize = 36.sp,
-                fontWeight = FontWeight.Light,
+                fontWeight = FontWeight.Normal,
                 color = AppColors.textPrimary,
             )
         }
@@ -269,7 +269,7 @@ private fun NapRow(nap: Alarm, is24Hour: Boolean, onCancel: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("낮잠 중", fontSize = 14.sp, color = AppColors.accent)
+            Text("낮잠 중", fontSize = 16.sp, color = AppColors.accent)
             Text(
                 run {
                     // 다시 알림 중이면 다시 울릴 시각을 보여 준다.
@@ -277,7 +277,7 @@ private fun NapRow(nap: Alarm, is24Hour: Boolean, onCancel: () -> Unit) {
                     "${AlarmFormat.time(at.hour, at.minute, is24Hour)}에 깨워요"
                 },
                 fontSize = 24.sp,
-                fontWeight = FontWeight.Light,
+                fontWeight = FontWeight.Normal,
                 color = AppColors.textPrimary,
             )
         }
@@ -307,7 +307,7 @@ private fun AlarmRow(
                 if (!is24Hour) {
                     Text(
                         text = if (alarm.hour < 12) "오전 " else "오후 ",
-                        fontSize = 18.sp,
+                        fontSize = 19.sp,
                         color = sub,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
@@ -319,7 +319,7 @@ private fun AlarmRow(
                         AlarmFormat.time12Digits(alarm.hour, alarm.minute)
                     },
                     fontSize = 40.sp,
-                    fontWeight = FontWeight.Light,
+                    fontWeight = FontWeight.Normal,
                     color = main,
                 )
             }
@@ -332,7 +332,7 @@ private fun AlarmRow(
                     add("다시 알림 ${AlarmFormat.time(t.hour, t.minute, is24Hour)}")
                 }
             }
-            Text(text = details.joinToString(" · "), fontSize = 14.sp, color = sub)
+            Text(text = details.joinToString(" · "), fontSize = 16.sp, color = sub)
         }
         Switch(
             checked = alarm.enabled,

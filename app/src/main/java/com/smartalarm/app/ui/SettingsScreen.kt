@@ -201,9 +201,9 @@ private fun Section(title: String, help: String? = null, content: @Composable ()
         modifier = Modifier.padding(vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, fontSize = 17.sp, color = AppColors.textPrimary)
+        Text(title, fontSize = 18.sp, color = AppColors.textPrimary)
         content()
-        if (help != null) Text(help, fontSize = 13.sp, color = AppColors.textMuted)
+        if (help != null) Text(help, fontSize = 15.sp, color = AppColors.textMuted)
     }
 }
 
@@ -219,7 +219,7 @@ private fun ThresholdSlider(value: Float, onChange: (Float) -> Unit) {
     Column {
         Text(
             "$label (${String.format(Locale.US, "%.2f", current)} m/s²)",
-            fontSize = 14.sp,
+            fontSize = 16.sp,
             color = AppColors.accent,
         )
         Slider(
@@ -231,8 +231,8 @@ private fun ThresholdSlider(value: Float, onChange: (Float) -> Unit) {
             modifier = Modifier.semantics { contentDescription = "뒤척임 감지 민감도" },
         )
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text("민감", fontSize = 12.sp, color = AppColors.textMuted, modifier = Modifier.weight(1f))
-            Text("둔감", fontSize = 12.sp, color = AppColors.textMuted)
+            Text("민감", fontSize = 14.sp, color = AppColors.textMuted, modifier = Modifier.weight(1f))
+            Text("둔감", fontSize = 14.sp, color = AppColors.textMuted)
         }
     }
 }
@@ -247,7 +247,7 @@ private fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T
                 onClick = { onSelect(value) },
                 shape = SegmentedButtonDefaults.itemShape(i, options.size),
                 icon = {},
-            ) { Text(label, fontSize = 13.sp, maxLines = 1) }
+            ) { Text(label, fontSize = 15.sp, maxLines = 1) }
         }
     }
 }

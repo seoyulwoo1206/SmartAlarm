@@ -110,7 +110,7 @@ fun SleepTrackingCard(onOpenHistory: () -> Unit) {
             } else {
                 "수면 측정 중 · ${duration(((now - info.startedAt) / 60_000).toInt())}"
             },
-            fontSize = 13.sp,
+            fontSize = 15.sp,
             color = if (info == null) AppColors.textMuted else AppColors.accent,
         )
     }
@@ -468,7 +468,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
     Card(modifier = modifier.heightIn(min = 88.dp)) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(value, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
