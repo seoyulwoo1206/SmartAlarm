@@ -14,6 +14,7 @@ import com.smartalarm.app.alarm.AlarmSound
 import com.smartalarm.app.alarm.SpotifyRemote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -36,7 +36,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -243,6 +242,7 @@ fun AlarmEditDialog(
                                 selected = smartWindow == minutes,
                                 onClick = { smartWindow = minutes },
                                 shape = SegmentedButtonDefaults.itemShape(i, SmartWake.WINDOW_CHOICES.size),
+                                modifier = Modifier.heightIn(min = 52.dp),
                             ) { Text("${minutes}분 전부터") }
                         }
                     }

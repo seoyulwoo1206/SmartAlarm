@@ -59,6 +59,32 @@ class AlarmRepository(context: Context) {
         changed()
     }
 
+    /** 목록에서 여러 개를 골라 한 번에 지운다. 되돌리기용으로 지운 그대로를 돌려준다. */
+    suspend fun deleteAll(alarms: Collection<Alarm>): List<Alarm> = lock.withLock {
+        val removed = alarms.mapNotNull { dao.get(it.id) }
+        removed.forEach {
+            AlarmScheduler.cancel(appContext, it.id)
+            WakeCheck.cancelFor(appContext, it.id)
+            dao.delete(it)
+        }
+        changed()
+        removed
+    }
+
+    /**
+     * "되돌리기": 지운 알람을 같은 번호·같은 값으로 다시 넣고 예약한다.
+     * 지운 사이 다시 알림 시각이 지났으면 그 다시 알림은 버린다(되돌리자마자 울리지 않게).
+     */
+    suspend fun restore(alarms: Collection<Alarm>) = lock.withLock {
+        val now = System.currentTimeMillis()
+        alarms.forEach { alarm ->
+            val back = alarm.copy(snoozedUntil = alarm.snoozedUntil?.takeIf { it > now })
+            dao.upsert(back)
+            schedule(back)
+        }
+        changed()
+    }
+
     /** 재부팅·앱 업데이트·시간 변경 후 모든 알람을 다시 예약한다. */
     suspend fun rescheduleAll() = lock.withLock {
         val nowMillis = System.currentTimeMillis()

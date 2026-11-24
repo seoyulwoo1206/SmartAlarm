@@ -1,25 +1,36 @@
 package com.smartalarm.app.ui
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,7 +43,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -92,6 +105,17 @@ fun AlarmListScreen(
         }
     }
 
+    // 꾹 눌러 고르기(2026-11-24 사용자 요청): 고른 알람이 하나라도 있으면 선택 모드.
+    var selectedIds by rememberSaveable { mutableStateOf<Set<Long>>(emptySet()) }
+    val selecting = selectedIds.isNotEmpty()
+    val haptic = LocalHapticFeedback.current
+    // 다른 곳(알람이 울려 꺼짐 등)에서 사라진 알람은 선택에서도 뺀다.
+    LaunchedEffect(alarms) {
+        val ids = alarms.orEmpty().mapTo(HashSet()) { it.id }
+        if (!ids.containsAll(selectedIds)) selectedIds = selectedIds intersect ids
+    }
+    BackHandler(enabled = selecting) { selectedIds = emptySet() }
+
     fun announce(triggerAt: Long?) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
@@ -105,21 +129,63 @@ fun AlarmListScreen(
         }
     }
 
+    /** 바로 지우고, 아래 알림의 "되돌리기"로 그대로 되살릴 수 있게 한다. */
+    fun deleteWithUndo(targets: List<Alarm>) {
+        scope.launch {
+            val removed = repository.deleteAll(targets)
+            if (removed.isEmpty()) return@launch
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message = if (removed.size == 1) "알람을 지웠어요" else "알람 ${removed.size}개를 지웠어요",
+                actionLabel = "되돌리기",
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) repository.restore(removed)
+        }
+    }
+
+    // 낮잠은 목록에 섞지 않고 위에 따로 보여 준다. 울리고 꺼진 낮잠은 숨긴다.
+    val list = alarms?.filterNot { it.isNap }
+
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            SnackbarHost(snackbar) {
+                Snackbar(
+                    snackbarData = it,
+                    containerColor = AppColors.surfaceHigh,
+                    contentColor = AppColors.textPrimary,
+                    actionColor = AppColors.accent,
+                )
+            }
+        },
+        topBar = {
+            if (selecting) {
+                SelectionBar(
+                    count = selectedIds.size,
+                    allSelected = list.orEmpty().all { it.id in selectedIds },
+                    onSelectAll = { selectedIds = list.orEmpty().mapTo(LinkedHashSet()) { it.id } },
+                    onClearAll = { selectedIds = emptySet() },
+                    onDelete = {
+                        val targets = list.orEmpty().filter { it.id in selectedIds }
+                        selectedIds = emptySet()
+                        deleteWithUndo(targets)
+                    },
+                )
+            }
+        },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { editing = Alarm(hour = 7, minute = 0) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.semantics { contentDescription = "알람 추가" },
-            ) {
-                Text("+", fontSize = 28.sp)
+            if (!selecting) {
+                ExtendedFloatingActionButton(
+                    onClick = { editing = Alarm(hour = 7, minute = 0) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.height(64.dp),
+                ) {
+                    Text("+  알람 추가", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         },
     ) { innerPadding ->
-        // 낮잠은 목록에 섞지 않고 위에 따로 보여 준다. 울리고 꺼진 낮잠은 숨긴다.
-        val list = alarms?.filterNot { it.isNap }
         val nap = alarms?.firstOrNull {
             it.isNap && it.enabled && !AlarmRepository.isStaleNap(it, nowMillis)
         }
@@ -156,10 +222,23 @@ fun AlarmListScreen(
             }
             items(list.orEmpty(), key = { it.id }) { alarm ->
                 HorizontalDivider(color = AppColors.divider)
+                val checked = alarm.id in selectedIds
                 AlarmRow(
                     alarm = alarm,
                     is24Hour = is24Hour,
-                    onClick = { editing = alarm },
+                    selecting = selecting,
+                    selected = checked,
+                    onClick = {
+                        if (selecting) {
+                            selectedIds = if (checked) selectedIds - alarm.id else selectedIds + alarm.id
+                        } else {
+                            editing = alarm
+                        }
+                    },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        selectedIds = selectedIds + alarm.id
+                    },
                     onToggle = { enabled ->
                         scope.launch {
                             val at = repository.setEnabled(alarm, enabled)
@@ -182,7 +261,7 @@ fun AlarmListScreen(
                 }
             }
             // 마지막 줄이 + 버튼에 가리지 않도록 여백.
-            item { Box(Modifier.padding(bottom = 88.dp)) }
+            item { Spacer(Modifier.height(104.dp)) }
         }
     }
 
@@ -231,7 +310,7 @@ fun AlarmListScreen(
             } else {
                 {
                     editing = null
-                    scope.launch { repository.delete(target) }
+                    deleteWithUndo(listOf(target))
                 }
             },
         )
@@ -286,10 +365,14 @@ private fun NapRow(nap: Alarm, is24Hour: Boolean, onCancel: () -> Unit) {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun AlarmRow(
     alarm: Alarm,
     is24Hour: Boolean,
+    selecting: Boolean,
+    selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
     val main = if (alarm.enabled) AppColors.textPrimary else AppColors.textMuted
@@ -297,8 +380,13 @@ private fun AlarmRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 16.dp),
+            .background(if (selected) AppColors.accentContainer else AppColors.background)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = "여러 개 고르기",
+            )
+            .padding(vertical = 16.dp, horizontal = if (selecting) 8.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -334,12 +422,72 @@ private fun AlarmRow(
             }
             Text(text = details.joinToString(" · "), fontSize = 16.sp, color = sub)
         }
-        Switch(
-            checked = alarm.enabled,
-            onCheckedChange = onToggle,
-            modifier = Modifier.semantics {
-                contentDescription = "${AlarmFormat.time(alarm.hour, alarm.minute, true)} 알람 켜기"
-            },
-        )
+        if (selecting) {
+            // 줄 전체를 눌러도 고르고 빼지므로 체크 상자는 표시만.
+            Checkbox(
+                checked = selected,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = AppColors.accent,
+                    checkmarkColor = AppColors.onAccent,
+                    uncheckedColor = AppColors.textSecondary,
+                ),
+            )
+        } else {
+            Switch(
+                checked = alarm.enabled,
+                onCheckedChange = onToggle,
+                modifier = Modifier.semantics {
+                    contentDescription = "${AlarmFormat.time(alarm.hour, alarm.minute, true)} 알람 켜기"
+                },
+            )
+        }
+    }
+}
+
+/** 선택 모드일 때 화면 맨 위: 고른 개수, 전체 선택/해제, 취소, 삭제. */
+@Composable
+private fun SelectionBar(
+    count: Int,
+    allSelected: Boolean,
+    onSelectAll: () -> Unit,
+    onClearAll: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(AppColors.surface)
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "${count}개 선택",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = AppColors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = if (allSelected) onClearAll else onSelectAll) {
+                Text(if (allSelected) "전체 해제" else "전체 선택", color = AppColors.textSecondary)
+            }
+            TextButton(onClick = onClearAll) { Text("취소", color = AppColors.textSecondary) }
+        }
+        Button(
+            onClick = onDelete,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AppColors.dangerContainer,
+                contentColor = AppColors.onDangerContainer,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+        ) { Text("${count}개 삭제") }
+        HorizontalDivider(color = AppColors.divider)
     }
 }

@@ -61,6 +61,9 @@
   보조 글자 `#E6D8E2`(대비 12.5), 흐린 글자 `#CDBDC9`(9.6). `AppTypography`로 Material 기본보다 1~2sp 크게,
   본문 Medium(500)·제목 SemiBold. 화면에 직접 적은 14sp 이하는 +2, 15~18sp는 +1. 큰 숫자도 Light 대신 Normal.
   알람이 울리는 화면(사진 위 흰 글씨)은 그대로.
+- **2026-11-24 버튼 크게**(사용자: "버튼들이 작은 것 같아"): `ui/AppButtons.kt`에 material3와 같은 이름의
+  TextButton·Button·OutlinedButton·FilledTonalButton(높이 52dp, 글씨 17sp, 여백 넓게) → 화면 파일은 material3 버튼을
+  import하지 않고 이것을 쓴다(AlarmActivity만 예외). 고르기 버튼(SegmentedButton)도 52dp, + 버튼은 "+ 알람 추가" 64dp.
 - 카드보다 얇은 구분선. 색은 모두 `ui/theme/AppTheme.kt`의 `AppColors`에서만 가져온다.
   (예외: 알람 화면 배경의 빛 색은 `ui/AlarmBackground.kt` 안에만 둔다.) 위젯 색은 `res/values/colors.xml`.
 - 그래프 색은 앰버 한 가지의 진하기(`#8a5a10`, `#d08a1c`, `#f6c978`), 그래프 바탕은 앱보다 어두운 `#181020`(가장 어두운 단계 대비 3.1).
@@ -237,6 +240,12 @@
   `adb shell am broadcast -a com.smartalarm.app.debug.RING_NOW --el alarm_id 1 -n com.smartalarm.app/.debug.DebugSeedReceiver`
 - 에뮬레이터 화면 캡처가 검게 나올 때가 있음 → `uiautomator dump` 글자로 확인
 - 화면이 켜져 있으면 알람이 전체 화면 대신 알림(헤드업)으로 뜸 — 안드로이드 기본 동작. 끄기는 알림 버튼으로.
+
+- **알람 여러 개 지우기**(2026-11-24 사용자 요청 "꾹 눌러서 일괄 선택"): 알람 줄을 꾹 누르면 선택 모드
+  (`AlarmListScreen` selectedIds, 위에 "N개 선택 · 전체 선택 · 취소" + "N개 삭제", 뒤로 가기 = 취소, 스위치 대신 체크).
+  지우면 바로 지우고 아래 알림 "되돌리기"(10초)로 같은 번호·값 그대로 복구(`AlarmRepository.deleteAll/restore`,
+  지난 다시 알림은 버림). 편집 창의 삭제도 같은 되돌리기. 낮잠 줄은 고를 수 없음.
+  에뮬레이터 확인: 꾹 눌러 2개 선택 → 삭제 → 예약 취소, 되돌리기 → 목록·예약 복구, 뒤로 가기로 선택 해제.
 
 ### 나중에 — iOS 버전 (희망 사항)
 - 사용자는 안드로이드 폰 사용 중. iOS는 안드로이드 버전이 안정된 뒤 검토한다.
