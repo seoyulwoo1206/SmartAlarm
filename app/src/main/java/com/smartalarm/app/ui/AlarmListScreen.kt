@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -52,11 +53,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smartalarm.app.BuildConfig
 import com.smartalarm.app.R
 import com.smartalarm.app.data.Alarm
 import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.theme.AppColors
+import com.smartalarm.app.update.UpdateChecker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -109,6 +112,10 @@ fun AlarmListScreen(
     var selectedIds by rememberSaveable { mutableStateOf<Set<Long>>(emptySet()) }
     val selecting = selectedIds.isNotEmpty()
     val haptic = LocalHapticFeedback.current
+
+    // 새 버전 안내: 화면을 열 때 (몇 시간에 한 번만) GitHub 최신 버전을 확인한다.
+    var newerVersion by remember { mutableStateOf(UpdateChecker.newerVersion(context)) }
+    LaunchedEffect(Unit) { newerVersion = UpdateChecker.onAppOpened(context) }
     // 다른 곳(알람이 울려 꺼짐 등)에서 사라진 알람은 선택에서도 뺀다.
     LaunchedEffect(alarms) {
         val ids = alarms.orEmpty().mapTo(HashSet()) { it.id }
@@ -202,6 +209,9 @@ fun AlarmListScreen(
                         Text("설정", color = AppColors.textSecondary)
                     }
                 }
+            }
+            newerVersion?.let { tag ->
+                item(key = "update") { UpdateBanner(tag) { context.startActivity(UpdateChecker.downloadIntent()) } }
             }
             item { Box(Modifier.padding(bottom = 16.dp)) { top() } }
             if (nap != null) {
@@ -489,5 +499,24 @@ private fun SelectionBar(
                 .padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
         ) { Text("${count}개 삭제") }
         HorizontalDivider(color = AppColors.divider)
+    }
+}
+
+/** 새 버전이 올라왔을 때 목록 위에 보이는 안내. 누르면 내려받기 페이지(브라우저). */
+@Composable
+private fun UpdateBanner(tag: String, onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 16.dp)
+            .background(AppColors.accentContainer, RoundedCornerShape(16.dp))
+            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("새 버전이 있어요", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onAccentContainer)
+            Text("$tag · 지금 ${BuildConfig.RELEASE_TAG}", fontSize = 15.sp, color = AppColors.onAccentContainer)
+        }
+        TextButton(onClick = onOpen) { Text("내려받기", color = AppColors.accent) }
     }
 }

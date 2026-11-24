@@ -41,6 +41,8 @@ data class AppSettings(
      * 사용자가 고르는 값이 아니라 앱이 계산해 저장한다([SettingsRepository.setPersonalCycle]).
      */
     val personalCycleMinutes: Int = 0,
+    /** 하루 한 번 GitHub에서 새 버전을 확인해 알림(update/UpdateChecker). 끄면 인터넷 요청도 안 한다. */
+    val updateNotice: Boolean = true,
 ) {
     /** 기상 시각 계산에 실제로 쓸 주기(분). */
     val cycleMinutes: Int
@@ -90,6 +92,7 @@ class SettingsRepository(context: Context) {
             prefs[SLEEP_REMINDER] = next.sleepReminder
             prefs[WAKE_CHECK] = next.wakeCheck
             prefs[USE_PERSONAL_CYCLE] = next.usePersonalCycle
+            prefs[UPDATE_NOTICE] = next.updateNotice
             // personalCycleMinutes는 여기서 쓰지 않는다: "처음 값으로 되돌리기"로 계산해 둔 값이 지워지지 않게.
         }
     }
@@ -111,6 +114,7 @@ class SettingsRepository(context: Context) {
             wakeCheck = this[WAKE_CHECK] ?: d.wakeCheck,
             usePersonalCycle = this[USE_PERSONAL_CYCLE] ?: d.usePersonalCycle,
             personalCycleMinutes = this[PERSONAL_CYCLE_MINUTES] ?: d.personalCycleMinutes,
+            updateNotice = this[UPDATE_NOTICE] ?: d.updateNotice,
         )
     }
 
@@ -126,6 +130,7 @@ class SettingsRepository(context: Context) {
         private val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         private val USE_PERSONAL_CYCLE = booleanPreferencesKey("use_personal_cycle")
         private val PERSONAL_CYCLE_MINUTES = intPreferencesKey("personal_cycle_minutes")
+        private val UPDATE_NOTICE = booleanPreferencesKey("update_notice")
 
         // DataStore는 파일 하나당 앱 전체에서 하나만 만들어야 한다.
         @Volatile

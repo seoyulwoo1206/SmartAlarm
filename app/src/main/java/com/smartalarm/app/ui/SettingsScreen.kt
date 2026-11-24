@@ -21,6 +21,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,12 +37,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smartalarm.app.BuildConfig
 import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.sleep.Calibration
 import com.smartalarm.app.sleep.CycleEstimator
 import com.smartalarm.app.sleep.SleepCycle
 import com.smartalarm.app.ui.theme.AppColors
+import com.smartalarm.app.update.UpdateChecker
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -178,6 +181,21 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGuide: () -> Unit = {}) {
                         checked = s.sleepReminder,
                         onCheckedChange = { v -> update { it.copy(sleepReminder = v) } },
                         modifier = Modifier.semantics { contentDescription = "자기 전 측정 알림" },
+                    )
+                }
+            }
+            item {
+                // 끄거나 켜거나 "처음 값으로 되돌리기"를 하면 하루 한 번 확인 예약도 같이 맞춘다.
+                LaunchedEffect(s.updateNotice) { UpdateChecker.schedule(context, s.updateNotice) }
+                Section(
+                    title = "새 버전 알림",
+                    help = "하루 한 번 GitHub에서 새 버전이 올라왔는지 확인해서 알려 줘요. 누르면 내려받기 페이지가 열려요. " +
+                        "버전 번호만 확인하고 수면 기록·설정은 보내지 않아요. 지금 버전: ${BuildConfig.RELEASE_TAG}",
+                ) {
+                    Switch(
+                        checked = s.updateNotice,
+                        onCheckedChange = { v -> update { it.copy(updateNotice = v) } },
+                        modifier = Modifier.semantics { contentDescription = "새 버전 알림" },
                     )
                 }
             }

@@ -35,7 +35,9 @@
   GitHub CLI `C:\Program Files\GitHub CLI\gh.exe`(winget 설치, 사용자 계정으로 로그인됨).
   2026-11-21부터 **APK만 올리는 공개 저장소** https://github.com/seoyulwoo1206/SmartAlarm-releases 에 올린다
   (사용자: "로그인 안 했을 때 뜨게"; 비공개 저장소 릴리스는 로그인 안 하면 404). 코드 저장소는 계속 비공개.
-  `assembleRelease` → `gh release create <날짜 태그> <apk>#SmartAlarm.apk -R seoyulwoo1206/SmartAlarm-releases --target main
+  **릴리스 전에 `gradle.properties`의 `appVersionTag`를 올릴 태그로 바꾼다**(같은 날 두 번째부터 `-2`, `-3`;
+  versionName·versionCode·`BuildConfig.RELEASE_TAG`가 여기서 나옴, 앱의 새 버전 알림이 이 값과 최신 릴리스 태그를 비교).
+  `assembleRelease` → `gh release create <appVersionTag와 같은 태그> <apk>#SmartAlarm.apk -R seoyulwoo1206/SmartAlarm-releases --target main
   --title ... --notes-file ...`(노트에 설치 방법·바뀐 것 한국어로). 폰에서는 `.../SmartAlarm-releases/releases/latest`.
   공개 저장소 커밋은 GitHub noreply 이메일로(실제 이메일 노출 방지).
 - 스마트워치: 사용 안 함. 폰 센서만으로 동작해야 한다.
@@ -246,6 +248,15 @@
   지우면 바로 지우고 아래 알림 "되돌리기"(10초)로 같은 번호·값 그대로 복구(`AlarmRepository.deleteAll/restore`,
   지난 다시 알림은 버림). 편집 창의 삭제도 같은 되돌리기. 낮잠 줄은 고를 수 없음.
   에뮬레이터 확인: 꾹 눌러 2개 선택 → 삭제 → 예약 취소, 되돌리기 → 목록·예약 복구, 뒤로 가기로 선택 해제.
+
+- **새 버전 알림**(2026-11-24 사용자 요청 "자동으로 업데이트 알림", 선택: 누르면 내려받기 페이지 열기):
+  `update/UpdateChecker.kt` — 공개 저장소 `releases/latest` API의 `tag_name`을 `BuildConfig.RELEASE_TAG`와 비교
+  (`update/VersionTag.kt`, 테스트 4개). 하루 한 번 `UpdateCheckJob`(JobScheduler 주기 24시간, 인터넷 연결 시, 재부팅 유지)이
+  새 태그마다 알림 한 번(소리 없음), 알람 목록을 열 때(3시간에 한 번만 요청) 맨 위에 "새 버전이 있어요 · 내려받기".
+  권한 INTERNET + ACCESS_NETWORK_STATE(일반 권한, 네트워크 조건 작업에 필요). 설정 "새 버전 알림"(처음엔 켜짐)을 끄면
+  예약 취소·요청 안 함. 보내는 것은 GitHub API 요청뿐(User-Agent "SmartAlarm-update-check").
+  에뮬레이터 확인(옛 태그로 빌드): 목록 안내, 작업 강제 실행 → 알림, 누르면 브라우저, 다시 실행해도 같은 알림 안 뜸, 끄면 작업 없음.
+  첫 적용 버전 2026-11-24-2는 직접 설치해야 하고 그다음 버전부터 알림이 뜬다.
 
 ### 나중에 — iOS 버전 (희망 사항)
 - 사용자는 안드로이드 폰 사용 중. iOS는 안드로이드 버전이 안정된 뒤 검토한다.

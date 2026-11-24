@@ -12,8 +12,13 @@ android {
         applicationId = "com.smartalarm.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        // 버전 = 공개 저장소 릴리스 태그(날짜, 같은 날 두 번째는 -2). 릴리스할 때 gradle.properties의 appVersionTag를 먼저 올린다.
+        // 앱은 이 값과 GitHub 최신 릴리스 태그를 비교해 새 버전 알림을 띄운다(update/UpdateChecker).
+        val versionTag = providers.gradleProperty("appVersionTag").getOrElse("2026-11-24")
+        val tagParts = versionTag.split("-").map { it.toInt() }
+        versionCode = (tagParts[0] * 10000 + tagParts[1] * 100 + tagParts[2]) * 10 + (tagParts.getOrNull(3) ?: 1)
+        versionName = versionTag
+        buildConfigField("String", "RELEASE_TAG", "\"$versionTag\"")
 
         // Spotify 플레이리스트 알람용(선택). 개발자 대시보드에서 받은 Client ID를 gradle.properties에 넣는다.
         // 비어 있으면 Spotify 기능만 꺼지고 나머지는 그대로 동작한다.

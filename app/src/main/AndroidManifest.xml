@@ -7,6 +7,9 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 새 버전 알림: GitHub 공개 저장소의 최신 릴리스 태그만 확인한다(update/UpdateChecker). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -115,6 +118,12 @@
         <!-- 충전기를 꽂으면 "수면 측정 시작할까요?" 알림 (JobScheduler가 실행). -->
         <service
             android:name=".tracking.SleepReminderJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- 하루 한 번 새 버전 확인 (JobScheduler, 인터넷 연결 시). -->
+        <service
+            android:name=".update.UpdateCheckJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
