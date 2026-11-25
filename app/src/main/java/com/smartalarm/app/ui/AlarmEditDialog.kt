@@ -1,17 +1,7 @@
 package com.smartalarm.app.ui
 
-import android.app.Activity
-import android.content.Intent
-import android.media.RingtoneManager
-import android.net.Uri
-import android.provider.Settings
 import android.text.format.DateFormat
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import androidx.core.content.IntentCompat
 import com.smartalarm.app.alarm.AlarmSound
-import com.smartalarm.app.alarm.SpotifyRemote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
@@ -39,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +50,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.smartalarm.app.R
 import com.smartalarm.app.alarm.RepeatDays
 import com.smartalarm.app.data.Alarm
+import com.smartalarm.app.data.AppSettings
+import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.sleep.SmartWake
 import java.time.DayOfWeek
 
@@ -78,92 +71,21 @@ fun AlarmEditDialog(
     var smartWindow by remember { mutableIntStateOf(initial.smartWindowMinutes) }
     var sound by remember { mutableStateOf(SoundChoice(initial.soundType, initial.soundUri, initial.soundName)) }
     var choosingSound by remember { mutableStateOf(false) }
-    var choosingCalm by remember { mutableStateOf(false) }
-    var choosingSpotify by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    // "기본 소리"로 둔 알람이 지금 무엇으로 울리는지 보여 주려고 설정의 기본 알람 소리를 읽는다.
+    val settingsFlow = remember { SettingsRepository(context).settings }
+    val settings by settingsFlow.collectAsState(initial = AppSettings())
+    val defaultLabel = AlarmSound.label(settings.defaultSoundType, settings.defaultSoundName)
+    val effectiveType = if (sound.type == AlarmSound.DEFAULT) settings.defaultSoundType else sound.type
 
-    // 폰 알람음 고르기(안드로이드 기본 창). 고르는 동안 미리 들어 볼 수 있다.
-    val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val uri = result.data?.let {
-            IntentCompat.getParcelableExtra(it, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
-        }
-        sound = if (uri == null || uri == Settings.System.DEFAULT_ALARM_ALERT_URI) {
-            SoundChoice(AlarmSound.DEFAULT, null, null)
-        } else {
-            SoundChoice(AlarmSound.RINGTONE, uri.toString(), AlarmSound.ringtoneTitle(context, uri))
-        }
-    }
-    // 내 음악 파일 고르기. 앱을 다시 켜도 읽을 수 있게 읽기 권한을 계속 유지해 둔다.
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: SecurityException) {
-            // 계속 읽을 권한을 주지 않는 파일 앱도 있다. 이 경우 나중에 못 읽으면 기본 알람음으로 울린다.
-        }
-        sound = SoundChoice(AlarmSound.FILE, uri.toString(), AlarmSound.fileTitle(context, uri))
-    }
-
-    if (choosingSound) {
-        SoundChooserDialog(
-            onDismiss = { choosingSound = false },
-            onDefault = {
-                choosingSound = false
-                sound = SoundChoice(AlarmSound.DEFAULT, null, null)
-            },
-            onRingtone = {
-                choosingSound = false
-                val existing = if (sound.type == AlarmSound.RINGTONE) sound.uri?.let(Uri::parse)
-                else Settings.System.DEFAULT_ALARM_ALERT_URI
-                ringtonePicker.launch(
-                    Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "알람 소리"),
-                )
-            },
-            onFile = {
-                choosingSound = false
-                filePicker.launch(arrayOf("audio/*"))
-            },
-            onMusicApp = {
-                choosingSound = false
-                sound = SoundChoice(AlarmSound.MUSIC_APP, null, null)
-            },
-            onCalm = {
-                choosingSound = false
-                choosingCalm = true
-            },
-            onSpotify = {
-                choosingSound = false
-                choosingSpotify = true
-            },
-        )
-    }
-    if (choosingCalm) {
-        CalmMusicDialog(
-            selectedKey = sound.uri.takeIf { sound.type == AlarmSound.BUILTIN },
-            onDismiss = { choosingCalm = false },
-            onPick = { track ->
-                choosingCalm = false
-                sound = SoundChoice(AlarmSound.BUILTIN, track.key, track.title)
-            },
-        )
-    }
-    if (choosingSpotify) {
-        SpotifyPlaylistDialog(
-            initialUri = sound.uri.takeIf { sound.type == AlarmSound.SPOTIFY },
-            initialName = sound.name.takeIf { sound.type == AlarmSound.SPOTIFY },
-            onDismiss = { choosingSpotify = false },
-            onPick = { uri, name ->
-                choosingSpotify = false
-                sound = SoundChoice(AlarmSound.SPOTIFY, uri, name)
-            },
-        )
-    }
+    SoundPicker(
+        open = choosingSound,
+        current = sound,
+        forDefault = false,
+        defaultLabel = defaultLabel,
+        onClose = { choosingSound = false },
+        onPick = { sound = it },
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -267,14 +189,14 @@ fun AlarmEditDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("알람 소리", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            AlarmSound.label(sound.type, sound.name),
+                            AlarmSound.alarmLabel(sound.type, sound.name, settings.defaultSoundType, settings.defaultSoundName),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text("바꾸기", color = MaterialTheme.colorScheme.primary)
                 }
-                if (sound.type == AlarmSound.SPOTIFY) {
+                if (effectiveType == AlarmSound.SPOTIFY) {
                     Text(
                         "자기 전에 Spotify 앱에 로그인돼 있는지만 확인하세요. " +
                             "15초 안에 음악이 안 나오면 기본 알람음이 울려요.",
@@ -285,7 +207,7 @@ fun AlarmEditDialog(
                             .padding(top = 8.dp),
                     )
                 }
-                if (sound.type == AlarmSound.MUSIC_APP) {
+                if (effectiveType == AlarmSound.MUSIC_APP) {
                     Text(
                         "자기 전에 Spotify·유튜브 뮤직 같은 앱에서 듣고 싶은 곡을 한 번 틀었다가 멈춰 두세요. " +
                             "알람 때 그 곡을 이어서 재생해요. 10초 안에 음악이 안 나오면 기본 알람음이 울려요.",
@@ -329,60 +251,6 @@ fun AlarmEditDialog(
                 }
             }
         }
-    }
-}
-
-private data class SoundChoice(val type: Int, val uri: String?, val name: String?)
-
-/** 알람 소리 종류 고르기. 확실한 것부터 위에 둔다. */
-@Composable
-private fun SoundChooserDialog(
-    onDismiss: () -> Unit,
-    onDefault: () -> Unit,
-    onRingtone: () -> Unit,
-    onFile: () -> Unit,
-    onMusicApp: () -> Unit,
-    onCalm: () -> Unit,
-    onSpotify: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("알람 소리") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                SoundOption("기본 알람음", "폰에 설정된 알람음", onDefault)
-                SoundOption("잔잔한 기상 음악", "앱에 들어 있는 곡 3개. 들어 보고 골라요", onCalm)
-                SoundOption("폰 알람음 고르기", "폰에 있는 알람음 중에서 골라요", onRingtone)
-                SoundOption("내 음악 파일", "MP3 같은 음악 파일. 인터넷 없이도 울려요", onFile)
-                SoundOption(
-                    "음악 앱에서 이어 듣기",
-                    "Spotify·유튜브 뮤직·멜론 등에서 마지막으로 듣던 음악. 인터넷이 필요할 수 있어요",
-                    onMusicApp,
-                )
-                SoundOption(
-                    "Spotify 플레이리스트",
-                    if (SpotifyRemote.isConfigured) "Premium 계정이 있으면 원하는 플레이리스트를 골라요"
-                    else "Premium 계정 + 개발자 등록이 필요해요",
-                    onSpotify,
-                )
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
-@Composable
-private fun SoundOption(title: String, description: String, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

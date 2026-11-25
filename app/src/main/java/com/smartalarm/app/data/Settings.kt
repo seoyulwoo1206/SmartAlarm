@@ -10,7 +10,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.smartalarm.app.alarm.AlarmSound
 import com.smartalarm.app.sleep.EpochAccumulator
 import com.smartalarm.app.sleep.SleepCycle
 import com.smartalarm.app.sleep.SmartWake
@@ -43,6 +45,14 @@ data class AppSettings(
     val personalCycleMinutes: Int = 0,
     /** 하루 한 번 GitHub에서 새 버전을 확인해 알림(update/UpdateChecker). 끄면 인터넷 요청도 안 한다. */
     val updateNotice: Boolean = true,
+    /**
+     * 기본 알람 소리(2026-11-25 사용자 요청). 소리를 "기본"으로 둔 알람([AlarmSound.DEFAULT])은 울릴 때 이 소리를 쓴다.
+     * 종류·주소·이름은 알람의 soundType/soundUri/soundName과 같은 뜻. 처음엔 폰 기본 알람음.
+     * [SettingsRepository.setDefaultSound]로만 바꾼다("처음 값으로 되돌리기"로 지워지지 않게).
+     */
+    val defaultSoundType: Int = AlarmSound.DEFAULT,
+    val defaultSoundUri: String? = null,
+    val defaultSoundName: String? = null,
 ) {
     /** 기상 시각 계산에 실제로 쓸 주기(분). */
     val cycleMinutes: Int
@@ -97,6 +107,15 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    /** 기본 알람 소리를 바꾼다. [type]이 [AlarmSound.DEFAULT]면 폰 기본 알람음으로 되돌린다. */
+    suspend fun setDefaultSound(type: Int, uri: String?, name: String?) {
+        store.edit { prefs ->
+            prefs[DEFAULT_SOUND_TYPE] = type
+            if (uri != null) prefs[DEFAULT_SOUND_URI] = uri else prefs.remove(DEFAULT_SOUND_URI)
+            if (name != null) prefs[DEFAULT_SOUND_NAME] = name else prefs.remove(DEFAULT_SOUND_NAME)
+        }
+    }
+
     /** 측정 기록으로 추정한 주기를 저장한다. 0이면 아직 없음. */
     suspend fun setPersonalCycle(minutes: Int) {
         store.edit { it[PERSONAL_CYCLE_MINUTES] = minutes }
@@ -115,6 +134,9 @@ class SettingsRepository(context: Context) {
             usePersonalCycle = this[USE_PERSONAL_CYCLE] ?: d.usePersonalCycle,
             personalCycleMinutes = this[PERSONAL_CYCLE_MINUTES] ?: d.personalCycleMinutes,
             updateNotice = this[UPDATE_NOTICE] ?: d.updateNotice,
+            defaultSoundType = this[DEFAULT_SOUND_TYPE] ?: d.defaultSoundType,
+            defaultSoundUri = this[DEFAULT_SOUND_URI],
+            defaultSoundName = this[DEFAULT_SOUND_NAME],
         )
     }
 
@@ -131,6 +153,9 @@ class SettingsRepository(context: Context) {
         private val USE_PERSONAL_CYCLE = booleanPreferencesKey("use_personal_cycle")
         private val PERSONAL_CYCLE_MINUTES = intPreferencesKey("personal_cycle_minutes")
         private val UPDATE_NOTICE = booleanPreferencesKey("update_notice")
+        private val DEFAULT_SOUND_TYPE = intPreferencesKey("default_sound_type")
+        private val DEFAULT_SOUND_URI = stringPreferencesKey("default_sound_uri")
+        private val DEFAULT_SOUND_NAME = stringPreferencesKey("default_sound_name")
 
         // DataStore는 파일 하나당 앱 전체에서 하나만 만들어야 한다.
         @Volatile

@@ -11,7 +11,7 @@ import com.smartalarm.app.R
 /**
  * 알람마다 고르는 소리 종류. DB에 숫자로 저장하므로 값을 바꾸면 안 된다.
  *
- * - [DEFAULT]: 폰에 설정된 기본 알람음
+ * - [DEFAULT]: "기본 소리" — 설정의 기본 알람 소리(AppSettings.defaultSoundType)를 따른다. 설정에서 이 값이면 폰 기본 알람음.
  * - [RINGTONE]: 폰에 있는 알람음 중 하나를 골라 둔 것
  * - [FILE]: 사용자가 고른 음악 파일(MP3 등). 인터넷이 필요 없어 가장 확실하다.
  * - [MUSIC_APP]: 음악 앱(Spotify·유튜브 뮤직·멜론 등)에서 마지막으로 듣던 음악을 이어 재생.
@@ -53,8 +53,12 @@ object AlarmSound {
         MUSIC_APP -> "음악 앱에서 이어 듣기"
         BUILTIN -> savedName?.let { "기상 음악 · $it" } ?: "기상 음악"
         SPOTIFY -> savedName?.let { "Spotify · $it" } ?: "Spotify 플레이리스트"
-        else -> "기본 알람음"
+        else -> "폰 기본 알람음"
     }
+
+    /** 알람 편집 창에 보여 줄 이름: "기본"으로 둔 알람은 지금 기본 소리가 무엇인지 함께 보여 준다. */
+    fun alarmLabel(type: Int, savedName: String?, defaultType: Int, defaultName: String?): String =
+        if (type == DEFAULT) "기본 소리 · ${label(defaultType, defaultName)}" else label(type, savedName)
 
     /** 알람음 고르기 창에서 받은 주소의 이름. 기본 알람음 주소면 null(= 기본). */
     fun ringtoneTitle(context: Context, uri: Uri): String? = try {

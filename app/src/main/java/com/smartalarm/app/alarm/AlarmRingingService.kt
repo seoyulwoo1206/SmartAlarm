@@ -189,7 +189,7 @@ class AlarmRingingService : Service() {
                 withContext(Dispatchers.IO) { AppDatabase.get(this@AlarmRingingService).alarmDao().get(alarmId) }
             }
             if (RingingState.current.value?.startedAtMillis != now) return@launch
-            startSound(alarm)
+            startSound(alarm?.let { withDefaultSound(it) })
         }
         handler.removeCallbacks(autoStop)
         handler.postDelayed(autoStop, AUTO_STOP_MS)
@@ -276,6 +276,16 @@ class AlarmRingingService : Service() {
         RingingState.set(null)
         scope.cancel()
         super.onDestroy()
+    }
+
+    /**
+     * 소리를 "기본"으로 둔 알람은 설정의 기본 알람 소리로 바꿔서 울린다.
+     * 설정을 금방 못 읽으면(1.5초) 폰 기본 알람음 그대로 — 소리가 늦어지지 않게.
+     */
+    private suspend fun withDefaultSound(alarm: Alarm): Alarm {
+        if (alarm.soundType != AlarmSound.DEFAULT) return alarm
+        val s = SettingsRepository(this).getQuickly(SOUND_LOOKUP_TIMEOUT_MS)
+        return alarm.copy(soundType = s.defaultSoundType, soundUri = s.defaultSoundUri, soundName = s.defaultSoundName)
     }
 
     private fun startSound(alarm: Alarm?) {
