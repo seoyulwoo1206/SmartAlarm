@@ -77,6 +77,8 @@ fun AlarmListScreen(
     onOpenSettings: () -> Unit = {},
     planAndTrack: Boolean = false,
     onPlanAndTrackStarted: () -> Unit = {},
+    showUpdate: Boolean = false,
+    onShowUpdateHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
@@ -114,8 +116,20 @@ fun AlarmListScreen(
     val haptic = LocalHapticFeedback.current
 
     // 새 버전 안내: 화면을 열 때 (몇 시간에 한 번만) GitHub 최신 버전을 확인한다.
-    var newerVersion by remember { mutableStateOf(UpdateChecker.newerVersion(context)) }
-    LaunchedEffect(Unit) { newerVersion = UpdateChecker.onAppOpened(context) }
+    var newerRelease by remember { mutableStateOf(UpdateChecker.newerRelease(context)) }
+    var updating by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        newerRelease = UpdateChecker.onAppOpened(context)
+        // 새 버전마다 한 번은 창으로 알려 준다("나중에"를 누르면 그 버전은 목록 위 안내 줄만).
+        if (newerRelease != null && UpdateChecker.shouldPrompt(context)) updating = true
+    }
+    // 알림을 눌러 들어왔으면 "나중에"를 눌렀던 버전이어도 창을 연다.
+    LaunchedEffect(showUpdate) {
+        if (!showUpdate) return@LaunchedEffect
+        onShowUpdateHandled()
+        newerRelease = UpdateChecker.newerRelease(context) ?: UpdateChecker.onAppOpened(context)
+        if (newerRelease != null) updating = true
+    }
     // 다른 곳(알람이 울려 꺼짐 등)에서 사라진 알람은 선택에서도 뺀다.
     LaunchedEffect(alarms) {
         val ids = alarms.orEmpty().mapTo(HashSet()) { it.id }
@@ -210,8 +224,8 @@ fun AlarmListScreen(
                     }
                 }
             }
-            newerVersion?.let { tag ->
-                item(key = "update") { UpdateBanner(tag) { context.startActivity(UpdateChecker.downloadIntent()) } }
+            newerRelease?.let { release ->
+                item(key = "update") { UpdateBanner(release.tag) { updating = true } }
             }
             item { Box(Modifier.padding(bottom = 16.dp)) { top() } }
             if (nap != null) {
@@ -286,6 +300,18 @@ fun AlarmListScreen(
                 planning = false
                 trackAfterSave = false
             },
+        )
+    }
+
+    val release = newerRelease
+    if (updating && release != null) {
+        UpdateDialog(
+            release = release,
+            onLater = {
+                UpdateChecker.remindLater(context, release.tag)
+                updating = false
+            },
+            onDismiss = { updating = false },
         )
     }
 
@@ -517,6 +543,6 @@ private fun UpdateBanner(tag: String, onOpen: () -> Unit) {
             Text("새 버전이 있어요", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onAccentContainer)
             Text("$tag · 지금 ${BuildConfig.RELEASE_TAG}", fontSize = 15.sp, color = AppColors.onAccentContainer)
         }
-        TextButton(onClick = onOpen) { Text("내려받기", color = AppColors.accent) }
+        TextButton(onClick = onOpen) { Text("업데이트", color = AppColors.accent) }
     }
 }

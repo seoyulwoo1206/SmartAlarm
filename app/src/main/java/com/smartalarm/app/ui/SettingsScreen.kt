@@ -220,7 +220,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGuide: () -> Unit = {}) {
                 LaunchedEffect(s.updateNotice) { UpdateChecker.schedule(context, s.updateNotice) }
                 Section(
                     title = "새 버전 알림",
-                    help = "하루 한 번 GitHub에서 새 버전이 올라왔는지 확인해서 알려 줘요. 누르면 내려받기 페이지가 열려요. " +
+                    help = "하루 한 번 GitHub에서 새 버전이 올라왔는지 확인해서 알려 줘요. 앱 안에서 바로 업데이트할 수 있어요. " +
                         "버전 번호만 확인하고 수면 기록·설정은 보내지 않아요. 지금 버전: ${BuildConfig.RELEASE_TAG}",
                 ) {
                     Switch(

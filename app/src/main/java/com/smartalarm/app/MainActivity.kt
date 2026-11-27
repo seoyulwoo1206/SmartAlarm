@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,8 +43,12 @@ private sealed interface Screen {
 }
 
 class MainActivity : ComponentActivity() {
+    /** 새 버전 알림을 눌러 열었으면 알람 화면에서 업데이트 창을 띄운다. */
+    private var showUpdate by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) showUpdate = intent.getBooleanExtra(EXTRA_SHOW_UPDATE, false)
         // 안전장치: 앱이 "강제 중지"되면 안드로이드가 예약 알람을 모두 지운다.
         // 앱을 열 때마다 다시 예약해 두면, 강제 중지 후 한 번만 열어도 알람이 되살아난다.
         lifecycleScope.launch { AlarmRepository(this@MainActivity).rescheduleAll() }
@@ -67,6 +72,8 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(savedInstanceState == null && intent.getBooleanExtra(EXTRA_PLAN_AND_TRACK, false))
                 }
 
+                LaunchedEffect(showUpdate) { if (showUpdate) screen = Screen.Alarms }
+
                 BackHandler(enabled = screen != Screen.Alarms) {
                     screen = when (screen) {
                         is Screen.SleepNight, Screen.Weekly -> Screen.SleepHistory
@@ -89,6 +96,8 @@ class MainActivity : ComponentActivity() {
                         onOpenSettings = { screen = Screen.Settings },
                         planAndTrack = planAndTrack,
                         onPlanAndTrackStarted = { planAndTrack = false },
+                        showUpdate = showUpdate,
+                        onShowUpdateHandled = { showUpdate = false },
                     )
                     Screen.Settings -> SettingsScreen(
                         onBack = { screen = Screen.Alarms },
@@ -112,6 +121,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_SHOW_UPDATE, false)) showUpdate = true
+    }
+
     override fun onResume() {
         super.onResume()
         // 알림이 막혀 알람 화면이 뜨지 않았어도, 앱을 열면 알람 화면에서 끌 수 있게.
@@ -122,5 +136,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_PLAN_AND_TRACK = "com.smartalarm.app.extra.PLAN_AND_TRACK"
+        const val EXTRA_SHOW_UPDATE = "com.smartalarm.app.extra.SHOW_UPDATE"
     }
 }

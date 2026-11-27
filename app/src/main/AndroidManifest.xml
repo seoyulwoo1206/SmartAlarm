@@ -10,6 +10,8 @@
     <!-- 새 버전 알림: GitHub 공개 저장소의 최신 릴리스 태그만 확인한다(update/UpdateChecker). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 앱 안에서 새 버전 설치(update/UpdateInstaller). 처음 한 번 사용자가 "이 출처 허용"을 켜야 한다. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -126,6 +128,11 @@
             android:name=".update.UpdateCheckJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- 앱 안 업데이트 설치 결과(사용자 확인 필요·성공·실패)를 받는다. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

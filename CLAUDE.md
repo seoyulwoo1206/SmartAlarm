@@ -257,6 +257,15 @@
   예약 취소·요청 안 함. 보내는 것은 GitHub API 요청뿐(User-Agent "SmartAlarm-update-check").
   에뮬레이터 확인(옛 태그로 빌드): 목록 안내, 작업 강제 실행 → 알림, 누르면 브라우저, 다시 실행해도 같은 알림 안 뜸, 끄면 작업 없음.
   첫 적용 버전 2026-11-24-2는 직접 설치해야 하고 그다음 버전부터 알림이 뜬다.
+  **2026-11-27 앱 안에서 바로 설치**(사용자 선택): 앱을 열 때 새 버전이면 `ui/UpdateDialog.kt` 창(바뀐 것 = 릴리스 노트의
+  "## 바뀐 것" 부분, `update/ReleaseNotes.kt` 테스트 2개, 크기). [업데이트] → "이 출처 허용"이 꺼져 있으면 설정 화면 안내,
+  돌아오면 이어서 → `update/UpdateInstaller.kt`가 cacheDir에 내려받고 크기·sha256(API asset의 digest) 확인 →
+  PackageInstaller 세션 → `UpdateInstallReceiver`가 확인 화면을 띄움. 실패 이유를 창에 표시(취소·Play 프로텍트·막힘·서명).
+  [나중에] = 그 버전은 창 안 띄움(목록 위 줄·알림은 남음), 알림을 누르면 창이 열림(`MainActivity.EXTRA_SHOW_UPDATE`).
+  권한 REQUEST_INSTALL_PACKAGES 추가. APK 주소는 github.com으로 시작할 때만 씀. 릴리스 노트에 "## 바뀐 것"을 꼭 쓴다.
+  에뮬레이터 확인(옛 태그 debug → 최신 릴리스): 창, 허용 안내 → 돌아오면 내려받기 12.9MB·sha256 일치 → 설치 확인 화면,
+  취소 시 메시지, 나중에 → 다시 열어도 창 없음, 알림 → 창. 마지막 "Update" 뒤 Play 프로텍트 검사 창에서 멈춤(에뮬레이터에서
+  우회하지 않음) — 실제 폰에서 "무시하고 설치하기"로 끝까지 되는지 확인 필요.
 
 - **기본 알람 소리**(2026-11-25 사용자 요청 "알람 소리 기본값을 바꾸도록", 선택: 기본으로 둔 알람 모두):
   설정 "기본 알람 소리"(`AppSettings.defaultSoundType/Uri/Name`, `setDefaultSound`로만 저장 → "처음 값으로 되돌리기"와 별개).
