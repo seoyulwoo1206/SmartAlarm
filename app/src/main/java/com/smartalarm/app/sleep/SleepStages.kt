@@ -38,13 +38,15 @@ data class NightSummary(
  * - 내가 뒤척이면 매트리스 모양이 바뀌어 폰이 기운 채로 남는다([Epoch.tiltDeg] ≥ [OWN_TILT_DEG]).
  * - 프레임만 흔들리면 폰은 원래 자리로 돌아와 거의 안 기운다 → 주변 진동으로 보고 뺀다.
  *   단, 그날 밤 주변 진동보다 훨씬 크게(그리고 [STRONG_SPIKES] 이상) 흔들리면 기울기가 없어도 내 움직임으로 본다.
+ *   (2026-12-01: 40 → 20. 실제 매트리스에서 내 뒤척임이 기울기를 남기는지 확인하지 못했으므로,
+ *   1초 넘게 세게 흔들린 칸은 기울기가 없어도 버리지 않는다. 옆 침대 진동은 보통 뒤척임 기준값 아래라 여기까지 안 온다.)
  * - 기울기를 재기 전(DB v4 전) 기록은 예전처럼 흔들림을 그대로 쓴다.
  */
 object MovementFilter {
     const val OWN_TILT_DEG = 0.3f
     /** 이만큼 기울면 폰을 손에 든 것 → 깨어 있음. */
     const val HELD_TILT_DEG = 15f
-    const val STRONG_SPIKES = 40
+    const val STRONG_SPIKES = SmartWake.BIG_SPIKES
 
     /** 그날 밤 주변 진동 크기: 기울기 없이 흔들린 칸들의 상위 10%. 없으면 0. */
     fun ambientLevel(epochs: List<NightEpoch>): Int {

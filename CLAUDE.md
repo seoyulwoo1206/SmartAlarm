@@ -144,6 +144,21 @@
     `-gpu swiftshader_indirect`로 켜야 화면 캡처가 하얗게 안 나옴.
   - **확인 못 한 것: 실제 침대에서 내 뒤척임이 0.3° 넘게 기울기를 남기는지** — 내보낸 데이터의 tiltDeg로 꼭 확인.
     안 남으면 스마트 알람이 거의 안 걸리고(정시에 울림) 그래프가 깊은 잠만 나온다.
+- **2026-12-01 스마트 알람 기준 완화 + 결과 표시**(사용자: "스마트 알람이 제 기능을 못하고 기상 시간을 바꾸는 건지 모르겠어"):
+  - 코드로 본 원인: ① 보통 기준이 3점(큰 움직임 + 작은 움직임)이라 돌아눕기 한 번으로는 안 깨움 → 거의 늘 정시,
+    ② 기울기 <0.3°인 흔들림은 40회(2초) 넘어야 내 움직임 — 실제 매트리스에서 확인 안 된 가정,
+    ③ 측정을 안 켜면 그냥 정시 알람인데 알려 주지 않음, ④ 일찍 깨웠을 때 알람 화면 한 줄 말고는 흔적이 없고 정시면 이유가 없음.
+  - 기준(사용자 선택 "돌아눕기 한 번이면"): `SmartWake.requiredPoints` 예민 1 / 보통 2 / 느긋 3(그 전 2/3/4, 설정 저장값 2/3/6 그대로),
+    `MovementFilter.STRONG_SPIKES` 40 → 20(= `SmartWake.BIG_SPIKES`). `tools/analysis/replay_smartwake.py`도 같은 값.
+  - 결과 표시: `sleep/SmartWakeReport.kt`(순수 Kotlin, 테스트 7개) `SmartWakeReports.evaluate` → 결과 `SmartWakeOutcome`
+    EARLY / QUIET(뒤척임 없음) / AMBIENT_ONLY(전부 옆 침대 진동으로 봄) / NOT_ENOUGH / SENSOR_GAP(구간 기록 절반 넘게 빔) /
+    TOO_SOON(측정 20분 안 됨) / NOT_TRACKING. 알람 화면·알림 둘째 줄(`RingingAlarm.smartNote`, `AlarmRingingService.smartNote`),
+    밤별 기록 "스마트 알람" 카드(`SleepRepository.smartWake`), 알람 목록 측정 줄 아래 한 줄(`SleepScreens.smartStatus`:
+    "스마트 알람 대기 중 · 6:30~7:00…", 측정 안 켰으면 "측정을 켜야 일찍 깨워요").
+  - 측정 중 정시에 울린 것도 `smart_wake_events`에 남김(at ≈ targetAt, 스키마 그대로; 일찍 = targetAt − at ≥ 30초).
+    다시 알림·낮잠·기상 확인으로 울린 것은 남기지 않음. 내보내기 wake_events.csv의 minutesEarly 0 = 정시 기록.
+  - **며칠 쓴 뒤 볼 것**: 밤별 카드에 AMBIENT_ONLY("옆 침대 진동으로 봤어요")가 잦으면 기울기 기준(0.3°)이 실제 침대와 안 맞는 것,
+    SENSOR_GAP이 나오면 삼성 배터리 최적화가 측정을 멈춘 것. 너무 일찍·자주 깨우면 설정 "느긋"(= 예전 보통).
 - 남은 일: 실제 폰·2층 침대에서 보정해 보고, 며칠 측정한 데이터로 깊은 잠·깸 기준값 조정
 - 잠들기 전 "수면 측정 시작" → Foreground Service에서 가속도 센서로 뒤척임 기록
 - 마이크는 사용하지 않는다 (룸메이트 소리 간섭 방지)

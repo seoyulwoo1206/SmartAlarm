@@ -68,6 +68,7 @@ class AlarmActivity : ComponentActivity() {
                 AlarmScreen(
                     label = ringing?.label.orEmpty(),
                     earlyMinutes = ringing?.earlyMinutes ?: 0,
+                    smartNote = ringing?.smartNote.orEmpty(),
                     fromWakeCheck = ringing?.fromWakeCheck ?: false,
                     snoozeMinutes = ringing?.snoozeMinutes ?: 5,
                     onSnooze = { AlarmRingingService.snooze(this) },
@@ -96,6 +97,7 @@ class AlarmActivity : ComponentActivity() {
 private fun AlarmScreen(
     label: String,
     earlyMinutes: Int,
+    smartNote: String,
     fromWakeCheck: Boolean,
     snoozeMinutes: Int,
     onSnooze: () -> Unit,
@@ -154,9 +156,10 @@ private fun AlarmScreen(
                     color = soft,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-            } else if (earlyMinutes > 0) {
+            } else if (earlyMinutes > 0 || smartNote.isNotBlank()) {
+                // 스마트 알람이 한 일: 일찍 깨웠는지, 정시에 울렸다면 왜 그랬는지.
                 Text(
-                    "얕은 잠 같아서 ${earlyMinutes}분 일찍 깨웠어요",
+                    if (earlyMinutes > 0) "얕은 잠 같아서 ${earlyMinutes}분 일찍 깨웠어요" else smartNote,
                     style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
                     color = soft,
                     modifier = Modifier.padding(top = 8.dp),

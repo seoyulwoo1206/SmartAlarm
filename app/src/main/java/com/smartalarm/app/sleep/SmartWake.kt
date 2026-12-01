@@ -14,6 +14,9 @@ package com.smartalarm.app.sleep
  *   [BIG_SPIKES]번 이상이면(돌아눕기처럼 큰 움직임) 2점. 그보다 작은 건 무시.
  * - 최근 5분 점수가 기준([requiredPoints]) 이상이고, 마지막 움직임이 2분 안이면 깨운다
  *   (뒤척임이 끝나고 다시 깊이 잠든 뒤에 깨우지 않게).
+ *
+ * 2026-12-01 기준 완화(사용자: "제 기능을 못하는 것 같아"): 보통 기준이 3점(큰 움직임 + 작은 움직임)이라
+ * 돌아눕기 한 번으로는 안 깨워서 거의 늘 정시에 울렸다. 이제 보통은 2점(돌아눕기 한 번 또는 작은 움직임 두 번).
  */
 object SmartWake {
     const val DEFAULT_WINDOW_MINUTES = 30
@@ -33,7 +36,7 @@ object SmartWake {
 
     /**
      * 설정 "스마트 알람 기준"에 저장된 값(예전부터 2/3/6) → 필요한 점수.
-     * 예민: 큰 움직임 한 번이면, 보통: 큰 움직임 + 작은 움직임(또는 작은 것 3번), 느긋: 큰 움직임 두 번 정도.
+     * 예민: 작은 움직임 한 번이면, 보통: 큰 움직임 한 번(또는 작은 것 2번), 느긋: 큰 움직임 + 작은 움직임.
      */
     const val LEVEL_SENSITIVE = 2
     const val LEVEL_NORMAL = 3
@@ -41,9 +44,9 @@ object SmartWake {
     const val LIGHT_SLEEP_SPIKES = LEVEL_NORMAL // 예전 이름(설정 기본값)
 
     fun requiredPoints(level: Int): Int = when {
-        level <= LEVEL_SENSITIVE -> 2
-        level >= LEVEL_RELAXED -> 4
-        else -> 3
+        level <= LEVEL_SENSITIVE -> 1
+        level >= LEVEL_RELAXED -> 3
+        else -> 2
     }
 
     /** 가장 최근 칸이 이보다 오래됐으면 센서가 멈춘 것으로 보고 판단하지 않는다. */

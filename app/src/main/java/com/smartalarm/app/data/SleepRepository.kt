@@ -10,6 +10,8 @@ import com.smartalarm.app.sleep.MovementFilter
 import com.smartalarm.app.sleep.SleepStages
 import com.smartalarm.app.sleep.NightReport
 import com.smartalarm.app.sleep.SleepQuality
+import com.smartalarm.app.sleep.SmartWakeReport
+import com.smartalarm.app.sleep.SmartWakeReports
 import kotlinx.coroutines.flow.Flow
 
 class SleepRepository(context: Context) {
@@ -71,6 +73,37 @@ class SleepRepository(context: Context) {
     suspend fun addWakeEvent(sessionId: Long, at: Long, targetAt: Long, windowMinutes: Int, level: Int, spikes: List<Int>) {
         if (sessionId < 0) return
         dao.insertWakeEvent(SmartWakeEvent(0, sessionId, at, targetAt, windowMinutes, level, spikes.joinToString(",")))
+    }
+
+    /**
+     * 측정 중에 스마트 알람이 일찍 못 깨우고 정시에 울렸을 때: 왜 그랬는지 따져 보고 기록으로 남긴다.
+     * @return 알람 화면에 보여 줄 결과.
+     */
+    suspend fun recordOnTimeWake(
+        sessionId: Long,
+        trackingStartedAt: Long,
+        ringAt: Long,
+        targetAt: Long,
+        windowMinutes: Int,
+        level: Int,
+    ): SmartWakeReport {
+        val epochs = dao.epochs(sessionId).map { it.toNightEpoch() }
+        val report = SmartWakeReports.evaluate(epochs, trackingStartedAt, ringAt, targetAt, windowMinutes)
+        val from = targetAt - windowMinutes * 60_000L
+        val inWindow = epochs.filter { it.start >= from && it.start < targetAt }
+        val ambient = MovementFilter.ambientLevel(epochs.filter { it.start >= targetAt - 60 * 60_000L })
+        addWakeEvent(sessionId, ringAt, targetAt, windowMinutes, level, inWindow.map { MovementFilter.own(it, ambient) })
+        return report
+    }
+
+    /** 이 밤에 스마트 알람이 한 일(여러 번이면 처음 것). 스마트 알람이 울리지 않았으면 null. */
+    suspend fun smartWake(session: SleepSession): Pair<SmartWakeEvent, SmartWakeReport>? {
+        val events = dao.wakeEvents(session.id)
+        // 일찍 깨운 기록이 있으면 그것을, 없으면 정시에 울린 기록을 보여 준다.
+        val event = events.firstOrNull { SmartWakeReports.minutesEarly(it.at, it.targetAt) > 0 } ?: events.firstOrNull()
+            ?: return null
+        val epochs = dao.epochs(session.id).map { it.toNightEpoch() }
+        return event to SmartWakeReports.evaluate(epochs, session.startedAt, event.at, event.targetAt, event.windowMinutes)
     }
 
     suspend fun delete(sessionId: Long) {

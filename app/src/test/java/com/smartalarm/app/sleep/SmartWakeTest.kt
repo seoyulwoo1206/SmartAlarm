@@ -36,10 +36,20 @@ class SmartWakeTest {
     }
 
     @Test
-    fun `큰 뒤척임 한 번만으로는 보통 기준에서 깨우지 않는다`() {
+    fun `돌아눕기 한 번이면 보통 기준에서 깨운다`() {
+        // 2026-12-01 전에는 보통 기준이 3점이라 큰 뒤척임 한 번으로는 안 깨워서 거의 늘 정시에 울렸다.
         val once = listOf(0, 0, 0, 0, 0, 0, 0, 30, 0, 0)
-        assertFalse(SmartWake.shouldWake(once, minutesBefore(12), target, 30, level = SmartWake.LEVEL_NORMAL))
-        assertTrue(SmartWake.shouldWake(once, minutesBefore(12), target, 30, level = SmartWake.LEVEL_SENSITIVE))
+        assertTrue(SmartWake.shouldWake(once, minutesBefore(12), target, 30, level = SmartWake.LEVEL_NORMAL))
+        assertFalse(SmartWake.shouldWake(once, minutesBefore(12), target, 30, level = SmartWake.LEVEL_RELAXED))
+    }
+
+    @Test
+    fun `작은 뒤척임 한 번은 예민 기준에서만 깨운다`() {
+        val small = listOf(0, 0, 0, 0, 0, 0, 0, 8, 0, 0)
+        assertTrue(SmartWake.shouldWake(small, minutesBefore(12), target, 30, level = SmartWake.LEVEL_SENSITIVE))
+        assertFalse(SmartWake.shouldWake(small, minutesBefore(12), target, 30, level = SmartWake.LEVEL_NORMAL))
+        val twice = listOf(0, 0, 0, 0, 6, 0, 0, 8, 0, 0)
+        assertTrue(SmartWake.shouldWake(twice, minutesBefore(12), target, 30, level = SmartWake.LEVEL_NORMAL))
     }
 
     @Test
@@ -50,10 +60,9 @@ class SmartWakeTest {
 
     @Test
     fun `기준을 느긋하게 하면 더 많이 움직여야 깨운다`() {
-        assertTrue(SmartWake.shouldWake(restless, minutesBefore(10), target, 30, level = SmartWake.LEVEL_NORMAL))
-        assertFalse(SmartWake.shouldWake(restless, minutesBefore(10), target, 30, level = SmartWake.LEVEL_RELAXED))
-        val veryRestless = listOf(0, 0, 25, 0, 0, 30, 0, 0, 7, 0)
-        assertTrue(SmartWake.shouldWake(veryRestless, minutesBefore(10), target, 30, level = SmartWake.LEVEL_RELAXED))
+        val once = listOf(0, 0, 0, 0, 25, 0, 0, 0, 0, 0)
+        assertFalse(SmartWake.shouldWake(once, minutesBefore(10), target, 30, level = SmartWake.LEVEL_RELAXED))
+        assertTrue(SmartWake.shouldWake(restless, minutesBefore(10), target, 30, level = SmartWake.LEVEL_RELAXED))
     }
 
     @Test

@@ -45,7 +45,7 @@ object DataExport {
                 it.appendLine("SmartAlarm 기록 내보내기 (${t(System.currentTimeMillis())}, 시간대 ${ZoneId.systemDefault()})")
                 it.appendLine("sessions.csv: 측정 한 번 = 한 줄. epochs.csv: 30초 칸마다 움직임 통계.")
                 it.appendLine("spikeCount = 그 30초 동안 센서 값(약 20번/초)이 뒤척임 기준 이상 튄 횟수.")
-                it.appendLine("wake_events.csv: 스마트 알람이 일찍 깨운 순간과 그때 본 최근 뒤척임.")
+                it.appendLine("wake_events.csv: 스마트 알람이 일찍 깨운 순간과 그때 본 최근 뒤척임. minutesEarly가 0이면 일찍 못 깨우고 정시에 울린 기록(recentSpikes = 기상 구간 전체의 내 뒤척임).")
             }
             entry("sessions.csv") { w ->
                 w.appendLine("id,started,ended,startedMillis,endedMillis,spikeThreshold,mood")

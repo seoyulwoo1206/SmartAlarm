@@ -17,9 +17,9 @@ from collections import defaultdict
 
 MOVE, BIG = 5, 20
 RECENT, LATEST = 10, 4
-REQUIRED = {2: 2, 3: 3, 6: 4}
+REQUIRED = {2: 1, 3: 2, 6: 3}  # 2026-12-01 완화 (그 전: 2/3/4)
 MIN_TRACKED_EPOCHS = 40  # 20분
-OWN_TILT, HELD_TILT, STRONG = 0.3, 15.0, 40
+OWN_TILT, HELD_TILT, STRONG = 0.3, 15.0, 20  # STRONG 2026-12-01: 40 → 20
 
 
 def points(s):
@@ -92,9 +92,11 @@ def main():
         print(f'{s["started"]:<20}{len(sp) / 120:>5.1f}h{old_frac:>11.0%}{new_frac:>10.0%}'
               f'{early(first_old):>10}{early(first_new):>9}  |{tail}|')
     if events:
-        print('\n실제로 일찍 깨운 기록:')
+        print('\n스마트 알람 기록(정시 = 일찍 못 깨우고 정시에 울림, 이때 뒤척임은 기상 구간 전체):')
         for e in events:
-            print(f'  {e["at"]}  {e["minutesEarly"]}분 일찍  최근 뒤척임 [{e["recentSpikes"]}]')
+            early = int(e["minutesEarly"])
+            what = f'{early}분 일찍' if early > 0 else '정시'
+            print(f'  {e["at"]}  {what}  내 뒤척임 [{e["recentSpikes"]}]')
     print('\n칸 표시: 공백=안 움직임, .=움찔(5 미만), +=움직임, #=큰 움직임')
 
 

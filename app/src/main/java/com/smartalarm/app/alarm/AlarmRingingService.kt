@@ -34,6 +34,9 @@ import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.data.AppDatabase
 import com.smartalarm.app.data.AppSettings
 import com.smartalarm.app.data.SettingsRepository
+import com.smartalarm.app.data.SleepRepository
+import com.smartalarm.app.sleep.SmartWakeOutcome
+import com.smartalarm.app.sleep.SmartWakeReport
 import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.AlarmActivity
 import com.spotify.android.appremote.api.SpotifyAppRemote
@@ -200,22 +203,44 @@ class AlarmRingingService : Service() {
         // 소리부터 낸 다음, 다음 회차 예약과 이름 표시를 처리한다.
         persistScope.launch {
             val alarm = repository.onFired(alarmId, targetAtMillis) ?: return@launch
-            val current = RingingState.current.value
-            if (current?.alarmId == alarmId && alarm.label.isNotBlank()) {
-                RingingState.set(current.copy(label = alarm.label))
+            // 스마트 알람인데 일찍 못 깨웠으면 왜 정시였는지 알려 준다(일찍 깨운 건 위에서 이미 표시).
+            val note = if (fromWakeCheck || earlyMinutes > 0) "" else smartNote(alarm, now, targetAtMillis)
+            if (alarm.label.isBlank() && note.isBlank()) return@launch
+            val shown = RingingState.update {
+                if (it.alarmId == alarmId && it.startedAtMillis == now) it.copy(label = alarm.label, smartNote = note) else it
+            }
+            if (shown?.alarmId == alarmId && shown.startedAtMillis == now) {
                 getSystemService(NotificationManager::class.java)
                     .notify(NOTIFICATION_ID, buildNotification(alarmId, alarm.label))
             }
         }
     }
 
+    /**
+     * 스마트 알람(기상 구간이 있는 알람)이 정시에 울렸을 때 그 이유 한 줄. 스마트 알람이 아니면 빈 글자.
+     * 수면 측정 중이었으면 밤별 기록에도 보이도록 저장한다.
+     */
+    private suspend fun smartNote(alarm: Alarm, ringAt: Long, targetAt: Long): String {
+        // 다시 알림으로 울린 것과 낮잠은 스마트 알람 판단 대상이 아니다.
+        if (alarm.smartWindowMinutes <= 0 || alarm.snoozedUntil != null || alarm.isNap) return ""
+        val tracking = SleepTrackingService.state.value
+            ?: return SmartWakeReport(SmartWakeOutcome.NOT_TRACKING).alarmLine
+        return runCatching {
+            val level = SettingsRepository(applicationContext).getQuickly().smartWakeSpikes
+            SleepRepository(applicationContext)
+                .recordOnTimeWake(tracking.sessionId, tracking.startedAt, ringAt, targetAt, alarm.smartWindowMinutes, level)
+                .alarmLine
+        }.onFailure { Log.w(TAG, "스마트 알람 결과 기록 실패", it) }.getOrDefault("")
+    }
+
     /** 설정을 읽어 다시 알림 간격(화면·알림 버튼)과 소리 커지는 속도에 반영한다. */
     private suspend fun applySettings(alarmId: Long) {
         val loaded = SettingsRepository(this).getQuickly(5_000)
         settings = loaded
-        val current = RingingState.current.value ?: return
+        val current = RingingState.update {
+            if (it.alarmId == alarmId) it.copy(snoozeMinutes = loaded.snoozeMinutes) else it
+        } ?: return
         if (current.alarmId != alarmId) return
-        RingingState.set(current.copy(snoozeMinutes = loaded.snoozeMinutes))
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, buildNotification(alarmId, current.label))
         if (loaded.rampSeconds == 0) player?.setVolume(1f, 1f)
@@ -524,7 +549,7 @@ class AlarmRingingService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(label.ifBlank { getString(R.string.alarm_notification_title) })
-            .setContentText(getString(R.string.alarm_notification_text))
+            .setContentText(notificationText())
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -534,6 +559,17 @@ class AlarmRingingService : Service() {
             .addAction(0, getString(R.string.snooze_minutes, settings.snoozeMinutes), serviceIntent(ACTION_SNOOZE, 2))
             .addAction(0, getString(R.string.dismiss), serviceIntent(ACTION_DISMISS, 1))
             .build()
+    }
+
+    /** 알림 둘째 줄: 스마트 알람이 일찍 깨웠거나 정시에 울린 이유가 있으면 그것을 보여 준다. */
+    private fun notificationText(): String {
+        val ringing = RingingState.current.value
+        return when {
+            ringing == null || ringing.fromWakeCheck -> getString(R.string.alarm_notification_text)
+            ringing.earlyMinutes > 0 -> SmartWakeReport(SmartWakeOutcome.EARLY, ringing.earlyMinutes).alarmLine
+            ringing.smartNote.isNotBlank() -> ringing.smartNote
+            else -> getString(R.string.alarm_notification_text)
+        }
     }
 
     private fun serviceIntent(action: String, requestCode: Int): PendingIntent =

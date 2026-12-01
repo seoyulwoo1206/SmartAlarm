@@ -32,8 +32,9 @@ data class SleepSession(
 )
 
 /**
- * 스마트 알람이 일찍 깨운 순간의 기록. 왜 그때 깨웠는지 나중에 실제 데이터로 기준을 맞추는 데 쓴다.
- * @property recentSpikes 판단에 쓴 최근 30초 칸들의 뒤척임 수(쉼표로 구분, 오래된 것부터).
+ * 스마트 알람 결과 기록. 일찍 깨운 순간([at] < [targetAt])뿐 아니라, 2026-12-01부터는 측정 중인데
+ * 일찍 못 깨우고 정시에 울린 것([at] ≈ [targetAt])도 남긴다 → 밤별 기록에 이유를 보여 주고 기준을 맞추는 데 쓴다.
+ * @property recentSpikes 판단에 쓴 최근 30초 칸들의 뒤척임 수(쉼표로 구분, 오래된 것부터). 정시 기록은 기상 구간 전체.
  */
 @Entity(tableName = "smart_wake_events", indices = [Index("sessionId")])
 data class SmartWakeEvent(
@@ -127,6 +128,9 @@ interface SleepDao {
 
     @Query("SELECT * FROM smart_wake_events ORDER BY at")
     suspend fun allWakeEvents(): List<SmartWakeEvent>
+
+    @Query("SELECT * FROM smart_wake_events WHERE sessionId = :sessionId ORDER BY at")
+    suspend fun wakeEvents(sessionId: Long): List<SmartWakeEvent>
 
     @Query("SELECT * FROM sleep_sessions ORDER BY startedAt")
     suspend fun allSessions(): List<SleepSession>

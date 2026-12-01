@@ -42,7 +42,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.data.MovementEpoch
+import com.smartalarm.app.data.SmartWakeEvent
+import com.smartalarm.app.sleep.SmartWake
+import com.smartalarm.app.sleep.SmartWakeOutcome
+import com.smartalarm.app.sleep.SmartWakeReport
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.sleep.CycleEstimate
 import com.smartalarm.app.sleep.CycleEstimator
@@ -86,6 +91,13 @@ fun SleepTrackingCard(onOpenHistory: () -> Unit) {
             delay(30_000)
         }
     }
+    // 스마트 알람이 지금 무엇을 기다리는지: 가장 가까운 스마트 알람의 기상 구간.
+    val is24 = DateFormat.is24HourFormat(context)
+    val alarmRepository = remember(context) { AlarmRepository(context) }
+    val alarms by remember(alarmRepository) { alarmRepository.observeAll() }.collectAsState(initial = emptyList())
+    val smart by produceState<Pair<Long, Int>?>(null, alarms, now) {
+        value = alarmRepository.smartTargets().minByOrNull { it.second }?.let { (alarm, target) -> target to alarm.smartWindowMinutes }
+    }
     // 미니멀 디자인: 카드 없이 버튼 한 줄 + 짧은 안내.
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val info = tracking
@@ -110,6 +122,32 @@ fun SleepTrackingCard(onOpenHistory: () -> Unit) {
             fontSize = 15.sp,
             color = if (info == null) AppColors.textMuted else AppColors.accent,
         )
+        smartStatus(smart, tracking = info != null, trackingStartedAt = info?.startedAt ?: 0L, now = now, is24 = is24)?.let {
+            Text(it, fontSize = 15.sp, color = AppColors.textSecondary)
+        }
+    }
+}
+
+/**
+ * 측정 카드 아래 한 줄: 스마트 알람이 언제 살피는지. 스마트 알람을 켠 알람이 없으면 null.
+ * @param smart 가장 가까운 스마트 알람의 (기상 시각, 기상 구간 분).
+ */
+internal fun smartStatus(smart: Pair<Long, Int>?, tracking: Boolean, trackingStartedAt: Long, now: Long, is24: Boolean): String? {
+    val (target, window) = smart ?: return null
+    val from = target - window * 60_000L
+    fun clock(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).let { AlarmFormat.time(it.hour, it.minute, is24) }
+    val range = "${clock(from)}~${clock(target)}"
+    return when {
+        !tracking -> "스마트 알람($range)은 수면 측정을 켜야 일찍 깨워요."
+        now >= target -> null
+        // 측정 시작 직후 20분은 자리 잡는 시간이라 일찍 깨우지 않는다.
+        target - trackingStartedAt < (SmartWake.MIN_TRACKED_MINUTES + 1) * 60_000L ->
+            "스마트 알람: 측정을 시작한 지 얼마 안 돼서 ${clock(target)} 정시에 울려요."
+        now >= from && now < trackingStartedAt + SmartWake.MIN_TRACKED_MINUTES * 60_000L ->
+            "스마트 알람: ${clock(trackingStartedAt + SmartWake.MIN_TRACKED_MINUTES * 60_000L)}부터 살펴요" +
+                "(측정 시작 후 ${SmartWake.MIN_TRACKED_MINUTES}분). ${clock(target)} 전에 뒤척이면 일찍 깨워요."
+        now >= from -> "스마트 알람 살피는 중 · ${clock(target)} 전에 뒤척이면 일찍 깨워요."
+        else -> "스마트 알람 대기 중 · $range 사이에 뒤척이면 일찍 깨워요."
     }
 }
 
@@ -312,6 +350,10 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
     val epochs by epochsFlow.collectAsState(initial = emptyList())
     var showTable by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // 이 밤에 스마트 알람이 한 일(일찍 깨움 / 정시 + 이유). 알람이 울리면서 기록이 생기므로 칸이 늘 때 다시 읽는다.
+    val smartWake by produceState<Pair<SmartWakeEvent, SmartWakeReport>?>(null, session, epochs.size) {
+        value = session?.let { repository.smartWake(it) }
+    }
 
     // 주변 진동을 빼고, 잠들기 전 시간을 나누고, 부드러운 깊이 곡선을 만든다.
     val analysis = remember(epochs) { SleepStages.analyze(epochs.map { it.toNightEpoch() }) }
@@ -379,6 +421,9 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                         }
                     }
                 }
+                smartWake?.let { (event, result) ->
+                    item { SmartWakeCard(event, result, is24) }
+                }
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = SleepChartColors.surface)) {
                         SleepChart(
@@ -433,6 +478,33 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } },
         )
+    }
+}
+
+/** 스마트 알람이 이 밤에 한 일: 몇 분 일찍 깨웠는지, 정시에 울렸다면 왜 일찍 못 깨웠는지. */
+@Composable
+private fun SmartWakeCard(event: SmartWakeEvent, result: SmartWakeReport, is24: Boolean) {
+    fun clock(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).let { AlarmFormat.time(it.hour, it.minute, is24) }
+    val early = result.outcome == SmartWakeOutcome.EARLY
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("스마트 알람", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (early) {
+                    "${clock(event.at)}에 깨웠어요 · ${clock(event.targetAt)}보다 ${result.minutesEarly}분 일찍"
+                } else {
+                    "${clock(event.targetAt)} 정시에 울렸어요"
+                },
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (early) AppColors.accent else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                "기상 구간 ${clock(event.targetAt - event.windowMinutes * 60_000L)}~${clock(event.targetAt)} · ${result.detail}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
