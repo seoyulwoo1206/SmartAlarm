@@ -52,12 +52,15 @@ class SleepWidget : AppWidgetProvider() {
 
         private suspend fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val views = RemoteViews(context.packageName, R.layout.widget_sleep)
-            val tracking = SleepTrackingService.state.value != null
+            val info = SleepTrackingService.state.value
+            val tracking = info != null
+            // 알람을 끈 뒤 다시 잠들지 않는지 잠깐 더 지켜보는 중.
+            val watching = info?.alarmOffAt != null
             val next = AlarmRepository(context).nextAlarm()
             val nextText = next?.let { (_, at) ->
                 AlarmFormat.dayAndTime(at, System.currentTimeMillis(), DateFormat.is24HourFormat(context))
             } ?: "알람 없음"
-            views.setTextViewText(R.id.widget_label, if (tracking) "수면 측정 중" else "다음 알람")
+            views.setTextViewText(R.id.widget_label, if (watching) "일어났는지 확인 중" else if (tracking) "수면 측정 중" else "다음 알람")
             views.setTextViewText(R.id.widget_time, nextText)
             views.setTextViewText(
                 R.id.widget_button,

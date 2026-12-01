@@ -54,9 +54,9 @@ object DataExport {
                 }
             }
             entry("epochs.csv") { w ->
-                w.appendLine("sessionId,start,startMillis,sampleCount,meanDelta,maxDelta,spikeCount,tiltDeg,screenOn")
+                w.appendLine("sessionId,start,startMillis,sampleCount,meanDelta,maxDelta,spikeCount,tiltDeg,screenOn,maxTiltDeg")
                 epochs.forEach { e ->
-                    w.appendLine("${e.sessionId},${t(e.start)},${e.start},${e.sampleCount},${e.meanDelta},${e.maxDelta},${e.spikeCount},${e.tiltDeg},${if (e.screenOn) 1 else 0}")
+                    w.appendLine("${e.sessionId},${t(e.start)},${e.start},${e.sampleCount},${e.meanDelta},${e.maxDelta},${e.spikeCount},${e.tiltDeg},${if (e.screenOn) 1 else 0},${e.maxTiltDeg}")
                 }
             }
             entry("wake_events.csv") { w ->

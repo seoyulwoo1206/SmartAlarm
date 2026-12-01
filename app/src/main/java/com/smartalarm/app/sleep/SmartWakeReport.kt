@@ -57,7 +57,7 @@ data class SmartWakeReport(
     val detail: String
         get() = when (outcome) {
             SmartWakeOutcome.EARLY ->
-                "기상 구간에 뒤척임이 이어져서 얕은 잠으로 봤어요."
+                "기상 구간에 뒤척임(또는 폰 사용)이 보여서 얕은 잠으로 봤어요."
             SmartWakeOutcome.QUIET ->
                 "기상 구간 동안 뒤척임이 없어서 일찍 깨우지 않았어요."
             SmartWakeOutcome.AMBIENT_ONLY ->

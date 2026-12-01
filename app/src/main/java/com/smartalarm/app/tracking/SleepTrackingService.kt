@@ -26,6 +26,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.smartalarm.app.MainActivity
 import com.smartalarm.app.R
+import com.smartalarm.app.alarm.RingingState
 import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.data.SleepRepository
@@ -33,6 +34,7 @@ import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
 import com.smartalarm.app.sleep.MovementFilter
 import com.smartalarm.app.sleep.NightEpoch
+import com.smartalarm.app.sleep.PostAlarm
 import com.smartalarm.app.sleep.SmartWake
 import com.smartalarm.app.widget.SleepWidget
 import kotlinx.coroutines.CoroutineScope
@@ -46,8 +48,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** 지금 측정 중인 세션. null이면 측정 중이 아님. */
-data class TrackingInfo(val sessionId: Long, val startedAt: Long)
+/**
+ * 지금 측정 중인 세션. null이면 측정 중이 아님.
+ * @property alarmOffAt 알람을 끈 시각. null이 아니면 잠 측정은 끝났고 "다시 잠들지 않는지" 지켜보는 중.
+ */
+data class TrackingInfo(val sessionId: Long, val startedAt: Long, val alarmOffAt: Long? = null)
 
 /**
  * 밤새 가속도 센서로 뒤척임을 기록하는 포그라운드 서비스.
@@ -74,6 +79,17 @@ class SleepTrackingService : Service(), SensorEventListener {
         stopTracking()
     }
 
+    /**
+     * 알람을 끈 시각. 0이 아니면 "다시 잠들지 않는지" 지켜보는 중([PostAlarm]):
+     * 그날 밤 기록은 이 시각에 끝난 것으로 저장했고, 그 뒤의 칸은 같은 기록에 이어 붙인다.
+     */
+    @Volatile
+    private var alarmOffAt = 0L
+    private val watchStop = Runnable {
+        Log.i(TAG, "알람 끈 뒤 확인 끝(${PostAlarm.WATCH_MINUTES}분)")
+        stopTracking()
+    }
+
     /** 주변 진동 크기를 재는 데 쓰는 최근 1시간의 칸들. */
     private val recentEpochs = ArrayDeque<NightEpoch>()
 
@@ -89,12 +105,20 @@ class SleepTrackingService : Service(), SensorEventListener {
     }
     private val screenPoll = object : Runnable {
         override fun run() {
-            val interactive = getSystemService(PowerManager::class.java).isInteractive
+            // 알람이 울려서 켜진 화면은 "폰을 쓰는 중"이 아니다(다시 알림을 누르고 다시 잘 수도 있다).
+            val interactive = getSystemService(PowerManager::class.java).isInteractive && RingingState.current.value == null
             interactiveTicks = if (interactive) interactiveTicks + 1 else 0
             if (interactiveTicks >= 2) accumulator.markScreenOn()
             mainHandler.postDelayed(this, SCREEN_POLL_MS)
         }
     }
+
+    /**
+     * 마지막으로 알람이 울리고 있던 시각. 알람이 울리는 동안의 칸은 폰 진동·알람을 끄는 손길이 섞여 있어서
+     * 다른 알람의 스마트 알람 판단에 쓰지 않는다(2026-12-01 에뮬레이터: 앞 알람이 울리자 바로 다음 알람이 "얕은 잠"으로 울림).
+     */
+    @Volatile
+    private var lastRingAt = 0L
 
     /** 이미 일찍 깨운 기상 시각(같은 알람을 두 번 앞당기지 않게). */
     private val wokenTargets = mutableSetOf<Long>()
@@ -119,6 +143,7 @@ class SleepTrackingService : Service(), SensorEventListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> startTracking()
+            ACTION_ALARM_OFF -> beginPostAlarmWatch()
             else -> stopTracking()
         }
         return START_NOT_STICKY
@@ -181,8 +206,42 @@ class SleepTrackingService : Service(), SensorEventListener {
         }
     }
 
+    /**
+     * 알람을 "끄기"로 껐을 때: 측정을 바로 끝내지 않고 [PostAlarm.WATCH_MINUTES]분 더 지켜본다.
+     * 폰을 쓰면 일어난 것으로 보고 바로 끝내고, 폰이 그대로면 다시 잠들었을 수 있다고 기록에 남긴다.
+     * 그날 밤 기록(끝 시각·수면 주기 추정)은 지금 마무리한다.
+     */
+    private fun beginPostAlarmWatch() {
+        val id = sessionId
+        // 측정 중이 아니거나 막 시작해 기록이 아직 없으면 지켜볼 것이 없다.
+        if (!started || id < 0) {
+            stopTracking()
+            return
+        }
+        if (alarmOffAt != 0L) return // 이미 지켜보는 중(기상 확인으로 다시 울린 알람을 끈 경우 등)
+        val now = System.currentTimeMillis()
+        alarmOffAt = now
+        mainHandler.removeCallbacks(maxStop)
+        mainHandler.postDelayed(watchStop, PostAlarm.WATCH_MINUTES * 60_000L)
+        _state.value = _state.value?.copy(alarmOffAt = now)
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+        Log.i(TAG, "알람을 끔 → ${PostAlarm.WATCH_MINUTES}분 동안 다시 잠드는지 확인: session=$id")
+        scope.launch {
+            writeLock.withLock {
+                repository.endSession(id, now)
+                runCatching { repository.refreshPersonalCycle(SettingsRepository(this@SleepTrackingService)) }
+                    .onFailure { Log.w(TAG, "수면 주기 추정 실패", it) }
+            }
+            SleepWidget.refresh(this@SleepTrackingService)
+        }
+    }
+
     override fun onSensorChanged(event: SensorEvent) {
-        val epoch = accumulator.add(System.currentTimeMillis(), event.values[0], event.values[1], event.values[2])
+        val now = System.currentTimeMillis()
+        // 알람이 울리는 동안 폰이 진동하는 것은 뒤척임이 아니다.
+        val ringing = RingingState.current.value != null
+        if (ringing) lastRingAt = now
+        val epoch = accumulator.add(now, event.values[0], event.values[1], event.values[2], countMovement = !ringing)
         if (epoch != null) save(epoch)
     }
 
@@ -195,10 +254,21 @@ class SleepTrackingService : Service(), SensorEventListener {
             writeLock.withLock {
                 repository.addEpoch(id, epoch)
                 // 스마트 알람은 주변 진동(기울기 없는 흔들림)을 뺀 내 움직임만 본다.
-                val night = NightEpoch(epoch.start, epoch.spikeCount, epoch.tiltDeg, epoch.screenOn)
+                val night = NightEpoch(epoch.start, epoch.spikeCount, epoch.tiltDeg, epoch.screenOn, epoch.maxTiltDeg)
+                val offAt = alarmOffAt
+                if (offAt != 0L) {
+                    // 알람을 끈 뒤: 폰을 쓰면 일어난 것이므로 더 지켜볼 필요가 없다.
+                    if (PostAlarm.isUp(night, offAt)) {
+                        Log.i(TAG, "알람 끈 뒤 폰 사용 → 일어난 것으로 보고 측정 종료")
+                        mainHandler.post { stopTracking() }
+                    }
+                    return@launch
+                }
                 recentEpochs.addLast(night)
                 while (recentEpochs.size > AMBIENT_EPOCHS) recentEpochs.removeFirst()
-                val own = if (MovementFilter.isUsingPhone(night)) {
+                val own = if (lastRingAt >= epoch.start) {
+                    0 // 알람이 울리던 칸: 그 알람 때문에 생긴 움직임이라 다른 알람을 앞당기는 근거로 쓰지 않는다
+                } else if (MovementFilter.isUsingPhone(night)) {
                     SmartWake.BIG_SPIKES // 폰을 쓰는 중 = 이미 깨어 있음
                 } else {
                     MovementFilter.own(night, MovementFilter.ambientLevel(recentEpochs))
@@ -212,6 +282,8 @@ class SleepTrackingService : Service(), SensorEventListener {
 
     /** 스마트 알람 구간 안에서 얕은 잠으로 보이면 그 알람을 지금 울린다. */
     private suspend fun checkSmartWake() = smartLock.withLock {
+        // 알람을 끈 뒤 지켜보는 동안에는 다른 알람을 앞당기지 않는다(예전에도 끄면 측정이 끝나 판단하지 않았다).
+        if (alarmOffAt != 0L) return@withLock
         val now = System.currentTimeMillis()
         // 센서가 한동안 멈췄다 돌아오면 몇 시간 전 칸이 섞일 수 있다. 최근 칸만 쓴다.
         val (latestStart, spikes) = writeLock.withLock {
@@ -239,6 +311,9 @@ class SleepTrackingService : Service(), SensorEventListener {
 
     private fun stopTracking() {
         mainHandler.removeCallbacks(maxStop)
+        mainHandler.removeCallbacks(watchStop)
+        // 알람을 끈 뒤 지켜보던 중이면 그날 밤 기록은 이미 마무리했다(끝 시각 = 알람을 끈 시각).
+        val watching = alarmOffAt != 0L
         stopScreenWatch()
         sensorManager.unregisterListener(this)
         val thread = sensorThread
@@ -249,18 +324,21 @@ class SleepTrackingService : Service(), SensorEventListener {
             writeLock.withLock {
                 if (id >= 0) {
                     if (last != null) repository.addEpoch(id, last)
-                    repository.endSession(id)
                     Log.i(TAG, "측정 종료: session=$id")
-                    // 밤이 하나 늘었으니 내 수면 주기 추정을 새로 한다(실패해도 측정 종료에는 영향 없게).
-                    runCatching { repository.refreshPersonalCycle(SettingsRepository(this@SleepTrackingService)) }
-                        .onSuccess { Log.i(TAG, "수면 주기 추정: $it") }
-                        .onFailure { Log.w(TAG, "수면 주기 추정 실패", it) }
+                    if (!watching) {
+                        repository.endSession(id)
+                        // 밤이 하나 늘었으니 내 수면 주기 추정을 새로 한다(실패해도 측정 종료에는 영향 없게).
+                        runCatching { repository.refreshPersonalCycle(SettingsRepository(this@SleepTrackingService)) }
+                            .onSuccess { Log.i(TAG, "수면 주기 추정: $it") }
+                            .onFailure { Log.w(TAG, "수면 주기 추정 실패", it) }
+                    }
                 }
             }
             thread?.quitSafely()
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
             sessionId = -1L
+            alarmOffAt = 0L
             started = false
             _state.value = null
             SleepWidget.refresh(this@SleepTrackingService)
@@ -276,6 +354,7 @@ class SleepTrackingService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(maxStop)
+        mainHandler.removeCallbacks(watchStop)
         stopScreenWatch()
         sensorManager.unregisterListener(this)
         sensorThread?.quitSafely()
@@ -299,10 +378,17 @@ class SleepTrackingService : Service(), SensorEventListener {
             Intent(this, SleepTrackingService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val watching = alarmOffAt != 0L
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_alarm)
-            .setContentTitle("수면 측정 중")
-            .setContentText("폰을 베개 옆 매트리스 위에 두세요. 충전기를 꽂아 두면 좋아요.")
+            .setContentTitle(if (watching) "일어났는지 확인 중" else "수면 측정 중")
+            .setContentText(
+                if (watching) {
+                    "알람을 끈 뒤 ${PostAlarm.WATCH_MINUTES}분 동안 다시 잠들지 않는지 살펴요. 폰을 쓰면 바로 끝나요."
+                } else {
+                    "폰을 베개 옆 매트리스 위에 두세요. 충전기를 꽂아 두면 좋아요."
+                },
+            )
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(open)
@@ -324,6 +410,7 @@ class SleepTrackingService : Service(), SensorEventListener {
         private const val NOTIFICATION_ID = 2001
         private const val ACTION_START = "com.smartalarm.app.action.START_TRACKING"
         private const val ACTION_STOP = "com.smartalarm.app.action.STOP_TRACKING"
+        private const val ACTION_ALARM_OFF = "com.smartalarm.app.action.ALARM_OFF"
 
         /** 약 20번/초. 뒤척임을 잡기에 충분하고 배터리 부담이 적다. */
         private const val SAMPLING_PERIOD_US = 50_000
@@ -347,6 +434,11 @@ class SleepTrackingService : Service(), SensorEventListener {
 
         fun stop(context: Context) {
             context.startService(Intent(context, SleepTrackingService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** 알람을 "끄기"로 껐을 때: 잠 측정은 마무리하고, 다시 잠들지 않는지 잠깐 더 지켜본다. */
+        fun alarmDismissed(context: Context) {
+            context.startService(Intent(context, SleepTrackingService::class.java).setAction(ACTION_ALARM_OFF))
         }
     }
 }

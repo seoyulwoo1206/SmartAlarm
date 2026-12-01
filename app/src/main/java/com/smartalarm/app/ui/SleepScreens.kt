@@ -45,6 +45,10 @@ import androidx.compose.ui.unit.sp
 import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.data.MovementEpoch
 import com.smartalarm.app.data.SmartWakeEvent
+import com.smartalarm.app.sleep.Awakening
+import com.smartalarm.app.sleep.PostAlarm
+import com.smartalarm.app.sleep.PostAlarmOutcome
+import com.smartalarm.app.sleep.PostAlarmReport
 import com.smartalarm.app.sleep.SmartWake
 import com.smartalarm.app.sleep.SmartWakeOutcome
 import com.smartalarm.app.sleep.SmartWakeReport
@@ -113,17 +117,24 @@ fun SleepTrackingCard(onOpenHistory: () -> Unit) {
             }
             TextButton(onClick = onOpenHistory) { Text("수면 기록", color = AppColors.textSecondary) }
         }
+        val offAt = info?.alarmOffAt
         Text(
             text = if (info == null) {
                 "자기 전에 시작하고 폰을 베개 옆 매트리스 위에 두세요. 소리는 녹음하지 않아요."
+            } else if (offAt != null) {
+                // 알람을 끈 뒤: 잠 측정은 끝났고 다시 잠들지 않는지만 잠깐 더 본다.
+                val left = (PostAlarm.WATCH_MINUTES - (now - offAt) / 60_000).toInt().coerceAtLeast(1)
+                "일어났는지 확인 중 · ${left}분 남음. 알람을 끈 뒤 다시 잠들지 않는지 살펴요(폰을 쓰면 바로 끝나요)."
             } else {
                 "수면 측정 중 · ${duration(((now - info.startedAt) / 60_000).toInt())}"
             },
             fontSize = 15.sp,
             color = if (info == null) AppColors.textMuted else AppColors.accent,
         )
-        smartStatus(smart, tracking = info != null, trackingStartedAt = info?.startedAt ?: 0L, now = now, is24 = is24)?.let {
-            Text(it, fontSize = 15.sp, color = AppColors.textSecondary)
+        if (offAt == null) {
+            smartStatus(smart, tracking = info != null, trackingStartedAt = info?.startedAt ?: 0L, now = now, is24 = is24)?.let {
+                Text(it, fontSize = 15.sp, color = AppColors.textSecondary)
+            }
         }
     }
 }
@@ -210,7 +221,7 @@ fun SleepHistoryScreen(
             }
             items(list.orEmpty(), key = { it.id }) { s ->
                 val score by produceState<Int?>(null, s.id, s.endedAt) { value = repository.report(s)?.score }
-                SessionRow(s, score, isTracking = tracking?.sessionId == s.id, onClick = { onOpen(s.id) })
+                SessionRow(s, score, isTracking = tracking?.sessionId == s.id && tracking?.alarmOffAt == null, onClick = { onOpen(s.id) })
             }
             if (!list.isNullOrEmpty()) {
                 item {
@@ -347,7 +358,15 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
     var session by remember { mutableStateOf<SleepSession?>(null) }
     LaunchedEffect(sessionId) { session = repository.session(sessionId) }
     val epochsFlow = remember(sessionId) { repository.observeEpochs(sessionId) }
-    val epochs by epochsFlow.collectAsState(initial = emptyList())
+    val allEpochs by epochsFlow.collectAsState(initial = emptyList())
+    // 알람을 끈 뒤 더 측정한 칸(끝 시각 뒤)은 잠이 아니라 "다시 잠들었는지 확인"용이라 그래프·분석에서 뺀다.
+    val epochs = remember(allEpochs, session) {
+        val end = session?.endedAt
+        if (end == null) allEpochs else allEpochs.filter { it.start < end }
+    }
+    val postAlarm by produceState<PostAlarmReport?>(null, session, allEpochs.size) {
+        value = session?.let { repository.postAlarm(it) }
+    }
     var showTable by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     // 이 밤에 스마트 알람이 한 일(일찍 깨움 / 정시 + 이유). 알람이 울리면서 기록이 생기므로 칸이 늘 때 다시 읽는다.
@@ -423,6 +442,12 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                 }
                 smartWake?.let { (event, result) ->
                     item { SmartWakeCard(event, result, is24) }
+                }
+                postAlarm?.let { result ->
+                    item { PostAlarmCard(result) }
+                }
+                if (analysis.onsetIndex != null) {
+                    item { AwakeningsCard(epochs, analysis.awakenings, is24) }
                 }
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = SleepChartColors.surface)) {
@@ -501,6 +526,67 @@ private fun SmartWakeCard(event: SmartWakeEvent, result: SmartWakeReport, is24: 
             )
             Text(
                 "기상 구간 ${clock(event.targetAt - event.windowMinutes * 60_000L)}~${clock(event.targetAt)} · ${result.detail}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 알람을 끈 뒤 다시 잠들었는지(추정). */
+@Composable
+private fun PostAlarmCard(result: PostAlarmReport) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("알람을 끈 뒤", style = MaterialTheme.typography.titleMedium)
+            Text(
+                result.outcome.headline,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (result.outcome == PostAlarmOutcome.BACK_ASLEEP) AppColors.accent else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(result.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** 밤중에 깼다가 다시 잠든 것, 아침에 알람보다 먼저 깬 것(추정). */
+@Composable
+private fun AwakeningsCard(epochs: List<MovementEpoch>, awakenings: List<Awakening>, is24: Boolean) {
+    fun clock(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).let { AlarmFormat.time(it.hour, it.minute, is24) }
+    // 칸 번호 → 시각. 중간에 기록이 빈 곳이 있어도 맞도록 칸의 실제 시각을 쓴다.
+    fun startOf(a: Awakening) = epochs[a.fromIndex].start
+    fun endOf(a: Awakening) = epochs[a.toIndex - 1].start + 30_000L
+    fun minutes(a: Awakening) = ((endOf(a) - startOf(a)) / 60_000).toInt().coerceAtLeast(1)
+    val night = awakenings.filter { !it.untilEnd && it.toIndex <= epochs.size }
+    val morning = awakenings.lastOrNull { it.untilEnd && it.toIndex <= epochs.size }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("밤중에 깬 것(추정)", style = MaterialTheme.typography.titleMedium)
+            if (night.isEmpty()) {
+                Text("깼다가 다시 잠든 흔적이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(
+                    "${night.size}번 깼다가 다시 잠들었어요 · 깨어 있던 시간 ${duration(night.sumOf { minutes(it) })}",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                night.forEach { a ->
+                    Text(
+                        "${clock(startOf(a))}에 깸 → ${minutes(a)}분 뒤 다시 잠듦" + if (a.usedPhone) " · 폰 사용" else "",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            morning?.let { a ->
+                Text(
+                    "아침: ${clock(startOf(a))}쯤 깨서 측정이 끝날 때까지 ${minutes(a)}분 깨어 있었어요" +
+                        if (a.usedPhone) " · 폰 사용" else "",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                "크게 오래 움직였거나 폰을 쓴 때를 깬 것으로 봤어요. 2분보다 짧게 깬 것은 잡지 못할 수 있어요.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -19,6 +19,8 @@ data class NightEpoch(
     val spikes: Int,
     val tiltDeg: Float = Epoch.UNKNOWN_TILT,
     val screenOn: Boolean = false,
+    /** 칸 안에서 가장 많이 기운 순간의 각도. 재기 전(DB v5 전) 기록은 모름(-1). */
+    val maxTiltDeg: Float = Epoch.UNKNOWN_TILT,
 )
 
 data class NightSummary(
@@ -41,9 +43,14 @@ data class NightSummary(
  *   (2026-12-01: 40 → 20. 실제 매트리스에서 내 뒤척임이 기울기를 남기는지 확인하지 못했으므로,
  *   1초 넘게 세게 흔들린 칸은 기울기가 없어도 버리지 않는다. 옆 침대 진동은 보통 뒤척임 기준값 아래라 여기까지 안 온다.)
  * - 기울기를 재기 전(DB v4 전) 기록은 예전처럼 흔들림을 그대로 쓴다.
+ * - 2026-12-01: 뒤척였다가 제자리로 돌아오면 시작·끝 기울기는 0에 가까워 주변 진동으로 버려졌다.
+ *   칸 안에서 가장 많이 기운 순간([NightEpoch.maxTiltDeg])이 [OWN_PEAK_TILT_DEG] 이상이어도 내 움직임으로 본다.
+ *   프레임이 잠깐 기우는 것(룸메이트가 돌아누울 때)과 헷갈리지 않게 기준을 더 높게 잡았다(추정값, 실제 데이터로 맞출 것).
  */
 object MovementFilter {
     const val OWN_TILT_DEG = 0.3f
+    /** 칸 안에서 잠깐이라도 이만큼 기울었으면 내 움직임(제자리로 돌아왔어도). */
+    const val OWN_PEAK_TILT_DEG = 1.0f
     /** 이만큼 기울면 폰을 손에 든 것 → 깨어 있음. */
     const val HELD_TILT_DEG = 15f
     const val STRONG_SPIKES = SmartWake.BIG_SPIKES
@@ -51,18 +58,21 @@ object MovementFilter {
     /** 그날 밤 주변 진동 크기: 기울기 없이 흔들린 칸들의 상위 10%. 없으면 0. */
     fun ambientLevel(epochs: List<NightEpoch>): Int {
         val external = epochs
-            .filter { it.tiltDeg >= 0f && it.tiltDeg < OWN_TILT_DEG && it.spikes > 0 && !it.screenOn }
+            .filter { it.tiltDeg >= 0f && !tilted(it) && it.spikes > 0 && !it.screenOn }
             .map { it.spikes }
             .sorted()
         if (external.isEmpty()) return 0
         return external[min(external.size - 1, (external.size * 0.9).toInt())]
     }
 
+    /** 폰이 기울었는지: 기운 채로 남았거나, 칸 안에서 잠깐이라도 크게 기울었거나. */
+    fun tilted(e: NightEpoch): Boolean = e.tiltDeg >= OWN_TILT_DEG || e.maxTiltDeg >= OWN_PEAK_TILT_DEG
+
     /** 이 칸에서 내 움직임으로 볼 뒤척임 수. 주변 진동이면 0. */
     fun own(e: NightEpoch, ambient: Int): Int = when {
         e.spikes <= 0 -> 0
         e.tiltDeg < 0f -> e.spikes
-        e.tiltDeg >= OWN_TILT_DEG -> e.spikes
+        tilted(e) -> e.spikes
         e.spikes >= maxOf(STRONG_SPIKES, ambient * 2) -> e.spikes
         else -> 0
     }
@@ -76,6 +86,22 @@ object MovementFilter {
     fun isUsingPhone(e: NightEpoch): Boolean = e.screenOn || e.tiltDeg >= HELD_TILT_DEG
 }
 
+/**
+ * 잠든 뒤 깨어 있던 구간 하나(추정).
+ * @property fromIndex 깬 칸.
+ * @property toIndex 다시 잠든 칸(이 칸은 포함하지 않음). [untilEnd]면 칸 수와 같다.
+ * @property usedPhone 깨어 있는 동안 폰을 쓰거나 들었는지.
+ * @property untilEnd 다시 잠들지 않고 측정이 끝날 때까지 깨어 있었는지(= 밤중에 깬 게 아니라 아침에 깬 것).
+ */
+data class Awakening(
+    val fromIndex: Int,
+    val toIndex: Int,
+    val usedPhone: Boolean,
+    val untilEnd: Boolean,
+) {
+    val epochs: Int get() = toIndex - fromIndex
+}
+
 /** 하룻밤 분석 결과. */
 data class NightAnalysis(
     val stages: List<SleepStage>,
@@ -86,7 +112,12 @@ data class NightAnalysis(
     /** 잠든 칸. 끝까지 잠들지 못했으면 null. */
     val onsetIndex: Int?,
     val ambientLevel: Int,
-)
+    /** 잠든 뒤 깬 구간들(시각 순). 마지막이 [Awakening.untilEnd]면 아침에 깬 것. */
+    val awakenings: List<Awakening> = emptyList(),
+) {
+    /** 밤중에 깼다가 다시 잠든 것만(아침에 깬 것 제외). */
+    val nightAwakenings: List<Awakening> get() = awakenings.filter { !it.untilEnd }
+}
 
 /**
  * 30초 칸들로 수면 상태를 추정한다.
@@ -150,7 +181,25 @@ object SleepStages {
             depth.mapIndexed { i, d -> if (onset == null || i < onset) minOf(d, AWAKE_DEPTH / 2).toDouble() else d.toDouble() },
             sigma = 2.0,
         ).map { it.toFloat() }
-        return NightAnalysis(stages, shownDepth, own, onset, ambient)
+        return NightAnalysis(stages, shownDepth, own, onset, ambient, findAwakenings(stages, onset, usingPhone))
+    }
+
+    /** 잠든 뒤의 "깸" 구간들. 끝까지 이어지는 마지막 구간은 아침에 깬 것으로 표시한다. */
+    private fun findAwakenings(stages: List<SleepStage>, onset: Int?, usingPhone: List<Boolean>): List<Awakening> {
+        if (onset == null) return emptyList()
+        val found = mutableListOf<Awakening>()
+        var i: Int = onset
+        while (i < stages.size) {
+            if (stages[i] != SleepStage.AWAKE) {
+                i++
+                continue
+            }
+            var j = i
+            while (j < stages.size && stages[j] == SleepStage.AWAKE) j++
+            found += Awakening(i, j, usedPhone = (i until j).any { usingPhone[it] }, untilEnd = j == stages.size)
+            i = j
+        }
+        return found
     }
 
     /** 예전처럼 뒤척임 수만 있을 때(기울기·화면 정보 없음). */

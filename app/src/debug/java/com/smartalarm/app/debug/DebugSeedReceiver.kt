@@ -100,7 +100,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
                 }
                 MovementEpoch(
                     id, t, 600, spikes * 0.01f, if (spikes > 0) 1.5f else 0.02f, spikes,
-                    tiltDeg = tilt, screenOn = minute < phoneMinutes,
+                    tiltDeg = tilt, screenOn = minute < phoneMinutes, maxTiltDeg = tilt * 1.5f,
                 )
             }
             dao.insertEpochs(epochs)

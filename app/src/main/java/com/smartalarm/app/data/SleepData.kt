@@ -64,12 +64,16 @@ data class MovementEpoch(
     @ColumnInfo(defaultValue = "-1") val tiltDeg: Float = Epoch.UNKNOWN_TILT,
     /** 화면을 쓰고 있었는지(깨어 있음). */
     @ColumnInfo(defaultValue = "0") val screenOn: Boolean = false,
+    /** 칸 안에서 가장 많이 기운 순간의 각도(도). DB v5 전 기록은 -1(모름). */
+    @ColumnInfo(defaultValue = "-1") val maxTiltDeg: Float = Epoch.UNKNOWN_TILT,
 ) {
-    fun toNightEpoch() = NightEpoch(start, spikeCount, tiltDeg, screenOn)
+    fun toNightEpoch() = NightEpoch(start, spikeCount, tiltDeg, screenOn, maxTiltDeg)
 
     companion object {
         fun of(sessionId: Long, e: Epoch) =
-            MovementEpoch(sessionId, e.start, e.sampleCount, e.meanDelta, e.maxDelta, e.spikeCount, e.tiltDeg, e.screenOn)
+            MovementEpoch(
+                sessionId, e.start, e.sampleCount, e.meanDelta, e.maxDelta, e.spikeCount, e.tiltDeg, e.screenOn, e.maxTiltDeg,
+            )
     }
 }
 
@@ -153,7 +157,7 @@ interface SleepDao {
  * - 알람 DB를 건드리지 않아 기존 알람이 안전하다.
  * - 수면 기록은 개인적인 정보라 잠금을 풀어야 읽을 수 있는 일반 저장소에 둔다.
  */
-@Database(entities = [SleepSession::class, MovementEpoch::class, SmartWakeEvent::class], version = 4, exportSchema = false)
+@Database(entities = [SleepSession::class, MovementEpoch::class, SmartWakeEvent::class], version = 5, exportSchema = false)
 abstract class SleepDatabase : RoomDatabase() {
     abstract fun sleepDao(): SleepDao
 
@@ -188,6 +192,13 @@ abstract class SleepDatabase : RoomDatabase() {
             }
         }
 
+        /** 4 → 5: 30초 칸 안에서 가장 많이 기운 각도 칸 추가. 예전 기록은 모름(-1). */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE movement_epochs ADD COLUMN maxTiltDeg REAL NOT NULL DEFAULT -1")
+            }
+        }
+
         fun get(context: Context): SleepDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -195,7 +206,7 @@ abstract class SleepDatabase : RoomDatabase() {
                     SleepDatabase::class.java,
                     "sleep.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

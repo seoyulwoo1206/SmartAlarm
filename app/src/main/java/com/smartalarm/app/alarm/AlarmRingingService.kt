@@ -143,7 +143,7 @@ class AlarmRingingService : Service() {
                 intent.getBooleanExtra(EXTRA_FROM_WAKE_CHECK, false),
             )
             ACTION_SNOOZE -> snooze()
-            // 사용자가 "끄기"를 누르면 일어난 것이므로 수면 측정도 끝낸다.
+            // 사용자가 "끄기"를 누르면 그날 밤 측정은 마무리하고, 다시 잠들지 않는지 잠깐 더 지켜본다.
             ACTION_DISMISS -> stopRinging(endSleepTracking = true, checkAwake = true)
             else -> stopRinging()
         }
@@ -225,6 +225,8 @@ class AlarmRingingService : Service() {
         if (alarm.smartWindowMinutes <= 0 || alarm.snoozedUntil != null || alarm.isNap) return ""
         val tracking = SleepTrackingService.state.value
             ?: return SmartWakeReport(SmartWakeOutcome.NOT_TRACKING).alarmLine
+        // 앞 알람을 끈 뒤 "다시 잠드는지" 지켜보는 중이면 잠 측정은 이미 끝났다(스마트 알람 판단도 안 했다).
+        if (tracking.alarmOffAt != null) return ""
         return runCatching {
             val level = SettingsRepository(applicationContext).getQuickly().smartWakeSpikes
             SleepRepository(applicationContext)
@@ -287,7 +289,8 @@ class AlarmRingingService : Service() {
         }
         RingingState.set(null)
         if (endSleepTracking && wasRinging && SleepTrackingService.state.value != null) {
-            SleepTrackingService.stop(this)
+            // 직접 "끄기"를 눌렀으면 다시 잠들지 않는지 잠깐 더 지켜보고, 아무도 안 꺼서 자동으로 멈췄으면 그냥 끝낸다.
+            if (checkAwake) SleepTrackingService.alarmDismissed(this) else SleepTrackingService.stop(this)
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()

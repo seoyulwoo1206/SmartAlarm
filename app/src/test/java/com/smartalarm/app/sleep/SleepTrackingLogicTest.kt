@@ -39,6 +39,19 @@ class EpochAccumulatorTest {
     }
 
     @Test
+    fun `알람이 울리는 동안의 폰 진동은 뒤척임으로 세지 않는다`() {
+        val acc = EpochAccumulator(spikeThreshold = 0.3f)
+        // 알람 진동: 세게 떨리지만 세지 않도록 표시해서 넣는다.
+        for (i in 0 until 200) acc.add(i * 50L, if (i % 2 == 0) 1f else -1f, 0f, g, countMovement = false)
+        // 알람을 끈 뒤 진짜 뒤척임 한 번
+        acc.add(10_000, 0f, 0f, g, countMovement = false) // 진동이 멎는 순간까지는 알람이 울리는 중
+        acc.add(10_050, 3f, 0f, 8f)
+        val epoch = acc.flush()!!
+        assertEquals(1, epoch.spikeCount)
+        assertEquals(201, epoch.sampleCount)
+    }
+
+    @Test
     fun `30초 경계마다 에포크가 나뉜다`() {
         val acc = EpochAccumulator()
         assertNull(acc.add(10_000, 0f, 0f, g))

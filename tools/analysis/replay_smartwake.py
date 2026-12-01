@@ -20,6 +20,7 @@ RECENT, LATEST = 10, 4
 REQUIRED = {2: 1, 3: 2, 6: 3}  # 2026-12-01 완화 (그 전: 2/3/4)
 MIN_TRACKED_EPOCHS = 40  # 20분
 OWN_TILT, HELD_TILT, STRONG = 0.3, 15.0, 20  # STRONG 2026-12-01: 40 → 20
+OWN_PEAK_TILT = 1.0  # 칸 안에서 잠깐이라도 이만큼 기울었으면 내 움직임(2026-12-01, maxTiltDeg)
 
 
 def points(s):
@@ -44,17 +45,19 @@ def load(path):
     raw = defaultdict(list)
     for e in read('epochs.csv'):
         tilt = float(e.get('tiltDeg') or -1)
-        raw[e['sessionId']].append((int(e['spikeCount']), tilt, e.get('screenOn') == '1'))
+        peak = float(e.get('maxTiltDeg') or -1)
+        raw[e['sessionId']].append((int(e['spikeCount']), tilt, e.get('screenOn') == '1', peak))
     # 앱과 같은 방식으로 주변 진동(기울기 없는 흔들림)을 뺀 내 움직임만 쓴다(MovementFilter).
     for sid, rows in raw.items():
-        ext = sorted(s for s, t, sc in rows if 0 <= t < OWN_TILT and s > 0 and not sc)
+        tilted = lambda t, pk: t >= OWN_TILT or pk >= OWN_PEAK_TILT
+        ext = sorted(s for s, t, sc, pk in rows if t >= 0 and not tilted(t, pk) and s > 0 and not sc)
         ambient = ext[min(len(ext) - 1, int(len(ext) * 0.9))] if ext else 0
-        for s, t, sc in rows:
+        for s, t, sc, pk in rows:
             if sc or t >= HELD_TILT:
                 epochs[sid].append(BIG)
             elif s <= 0:
                 epochs[sid].append(0)
-            elif t < 0 or t >= OWN_TILT or s >= max(STRONG, ambient * 2):
+            elif t < 0 or tilted(t, pk) or s >= max(STRONG, ambient * 2):
                 epochs[sid].append(s)
             else:
                 epochs[sid].append(0)

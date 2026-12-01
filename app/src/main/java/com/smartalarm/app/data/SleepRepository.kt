@@ -9,6 +9,8 @@ import com.smartalarm.app.sleep.Mood
 import com.smartalarm.app.sleep.MovementFilter
 import com.smartalarm.app.sleep.SleepStages
 import com.smartalarm.app.sleep.NightReport
+import com.smartalarm.app.sleep.PostAlarm
+import com.smartalarm.app.sleep.PostAlarmReport
 import com.smartalarm.app.sleep.SleepQuality
 import com.smartalarm.app.sleep.SmartWakeReport
 import com.smartalarm.app.sleep.SmartWakeReports
@@ -26,7 +28,7 @@ class SleepRepository(context: Context) {
     /** 끝난 기록 하나의 분석 결과. 측정 중이거나 데이터가 없으면 null. */
     suspend fun report(session: SleepSession): NightReport? {
         val end = session.endedAt ?: return null
-        val epochs = dao.epochs(session.id)
+        val epochs = nightEpochs(session)
         if (epochs.isEmpty()) return null
         return SleepQuality.analyze(session.startedAt, end, SleepStages.analyze(epochs.map { it.toNightEpoch() }))
     }
@@ -40,7 +42,7 @@ class SleepRepository(context: Context) {
         val nights = dao.recentLongSessions(CycleEstimator.MIN_NIGHT_MINUTES * 60_000L, CycleEstimator.MAX_NIGHTS)
         // 주변 진동을 뺀 내 움직임으로 주기를 찾는다.
         val perNight = nights.mapNotNull { s ->
-            CycleEstimator.estimateNight(MovementFilter.ownSpikes(dao.epochs(s.id).map { it.toNightEpoch() }))
+            CycleEstimator.estimateNight(MovementFilter.ownSpikes(nightEpochs(s).map { it.toNightEpoch() }))
         }
         return CycleEstimator.combine(perNight, nights.size)
     }
@@ -49,6 +51,23 @@ class SleepRepository(context: Context) {
     suspend fun refreshPersonalCycle(settings: SettingsRepository): CycleEstimate =
         estimateCycle().also { settings.setPersonalCycle(it.minutes ?: 0) }
 
+    /**
+     * 그날 밤의 칸들. 알람을 끈 뒤 더 측정한 칸([SleepSession.endedAt] 뒤)은 잠이 아니라
+     * "다시 잠들었는지 확인"용이라 뺀다([postAlarm]에서 따로 본다).
+     */
+    private suspend fun nightEpochs(session: SleepSession): List<MovementEpoch> {
+        val end = session.endedAt ?: return dao.epochs(session.id)
+        return dao.epochs(session.id).filter { it.start < end }
+    }
+
+    /** 알람을 끈 뒤 다시 잠들었는지(추정). 끈 뒤 측정한 것이 없으면 null. */
+    suspend fun postAlarm(session: SleepSession): PostAlarmReport? {
+        val end = session.endedAt ?: return null
+        val epochs = dao.epochs(session.id).map { it.toNightEpoch() }
+        val ambient = MovementFilter.ambientLevel(epochs.filter { it.start < end })
+        return PostAlarm.evaluate(epochs.filter { it.start >= end }, end, ambient)
+    }
+
     suspend fun startSession(spikeThreshold: Float): Long {
         closeOrphanedSessions()
         return dao.insertSession(SleepSession(startedAt = System.currentTimeMillis(), spikeThreshold = spikeThreshold))
@@ -56,7 +75,7 @@ class SleepRepository(context: Context) {
 
     suspend fun addEpoch(sessionId: Long, epoch: Epoch) = dao.insertEpoch(MovementEpoch.of(sessionId, epoch))
 
-    suspend fun endSession(sessionId: Long) = dao.endSession(sessionId, System.currentTimeMillis())
+    suspend fun endSession(sessionId: Long, at: Long = System.currentTimeMillis()) = dao.endSession(sessionId, at)
 
     /**
      * 아침 기분을 기록한다. [sessionId]가 없으면(-1) 최근 3시간 안에 끝난 기록에 남긴다.
@@ -102,7 +121,7 @@ class SleepRepository(context: Context) {
         // 일찍 깨운 기록이 있으면 그것을, 없으면 정시에 울린 기록을 보여 준다.
         val event = events.firstOrNull { SmartWakeReports.minutesEarly(it.at, it.targetAt) > 0 } ?: events.firstOrNull()
             ?: return null
-        val epochs = dao.epochs(session.id).map { it.toNightEpoch() }
+        val epochs = nightEpochs(session).map { it.toNightEpoch() }
         return event to SmartWakeReports.evaluate(epochs, session.startedAt, event.at, event.targetAt, event.windowMinutes)
     }
 

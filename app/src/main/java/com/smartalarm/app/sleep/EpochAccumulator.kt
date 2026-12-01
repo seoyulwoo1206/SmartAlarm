@@ -25,6 +25,11 @@ data class Epoch(
     val tiltDeg: Float = UNKNOWN_TILT,
     /** 이 30초 동안 폰 화면을 쓰고 있었는지(= 깨어 있음). */
     val screenOn: Boolean = false,
+    /**
+     * 이 30초 안에서 폰이 가장 많이 기울었던 순간의 각도(도). [tiltDeg]는 칸의 시작과 끝만 비교해서,
+     * 뒤척였다가 제자리로 돌아오면 0에 가깝다. 이 값은 그런 움직임도 잡는다. 예전 기록은 [UNKNOWN_TILT].
+     */
+    val maxTiltDeg: Float = UNKNOWN_TILT,
 ) {
     companion object {
         const val UNKNOWN_TILT = -1f
@@ -52,8 +57,11 @@ class EpochAccumulator(
     private var maxDelta = 0f
     private var spikes = 0
 
-    /** 측정값 하나를 더한다. 에포크 경계를 넘으면 끝난 에포크를 돌려준다. */
-    fun add(timeMillis: Long, x: Float, y: Float, z: Float): Epoch? {
+    /**
+     * 측정값 하나를 더한다. 에포크 경계를 넘으면 끝난 에포크를 돌려준다.
+     * @param countMovement false면 흔들림을 세지 않는다(알람이 울리며 폰이 진동하는 동안). 기울기는 계속 잰다.
+     */
+    fun add(timeMillis: Long, x: Float, y: Float, z: Float, countMovement: Boolean = true): Epoch? {
         if (epochStart < 0) epochStart = floorToEpoch(timeMillis)
         var finished: Epoch? = null
         if (timeMillis >= epochStart + epochMillis) {
@@ -65,9 +73,11 @@ class EpochAccumulator(
         val delta = deltas.next(x, y, z)
         if (delta != null) {
             count++
-            sum += delta
-            maxDelta = max(maxDelta, delta)
-            if (delta >= spikeThreshold) spikes++
+            if (countMovement) {
+                sum += delta
+                maxDelta = max(maxDelta, delta)
+                if (delta >= spikeThreshold) spikes++
+            }
         }
         return finished
     }
@@ -84,7 +94,7 @@ class EpochAccumulator(
         if (count == 0) {
             null
         } else {
-            Epoch(epochStart, count, (sum / count).toFloat(), maxDelta, spikes, tilt.tiltDeg, screenOn)
+            Epoch(epochStart, count, (sum / count).toFloat(), maxDelta, spikes, tilt.tiltDeg, screenOn, tilt.maxTiltDeg)
         }
 
     private fun reset(start: Long) {
@@ -112,6 +122,9 @@ class EpochAccumulator(
  * 폰의 기울기 변화. 최근 2초 동안의 가속도 평균(= 흔들림이 지워진 중력 방향)을 칸 시작 때와 끝날 때 비교한다.
  * 침대 프레임이 흔들리는 진동은 2초 평균에서 지워지고 원래 자리로 돌아오므로 거의 0,
  * 내가 뒤척여 매트리스 모양이 바뀌면 폰이 기운 채로 남아 값이 생긴다.
+ *
+ * [maxTiltDeg]는 칸 안에서 가장 많이 기운 순간(2026-12-01 추가): 뒤척이는 동안 매트리스가 눌렸다가
+ * 제자리로 돌아와도 값이 남는다.
  */
 class TiltTracker(private val window: Int = 40) {
     private val xs = FloatArray(window)
@@ -120,6 +133,11 @@ class TiltTracker(private val window: Int = 40) {
     private var filled = 0
     private var next = 0
     private var reference: FloatArray? = null
+    private var peak = 0f
+
+    /** 칸 시작부터 지금까지 가장 많이 기울었던 각도(도). 아직 기준이 없으면 [Epoch.UNKNOWN_TILT]. */
+    val maxTiltDeg: Float
+        get() = if (reference == null) Epoch.UNKNOWN_TILT else max(peak, tiltDeg)
 
     private fun mean(): FloatArray? {
         if (filled == 0) return null
@@ -150,14 +168,22 @@ class TiltTracker(private val window: Int = 40) {
         if (filled < window) filled++
         // 처음 칸은 2초가 다 차면 그때 방향을 기준으로
         if (reference == null && filled == window) reference = mean()
+        // 가장 많이 기운 순간: 0.5초(10번)마다만 확인해 계산을 아낀다(2초 평균이라 그 사이엔 거의 안 변한다).
+        val ref = reference
+        if (ref != null && next % PEAK_EVERY == 0) {
+            mean()?.let { peak = max(peak, angleDeg(ref, it)) }
+        }
     }
 
     /** 새 칸을 시작: 지금 방향을 기준으로. */
     fun resetReference() {
         if (filled == window) reference = mean()
+        peak = 0f
     }
 
     companion object {
+        private const val PEAK_EVERY = 10
+
         fun angleDeg(a: FloatArray, b: FloatArray): Float {
             val na = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
             val nb = sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2])

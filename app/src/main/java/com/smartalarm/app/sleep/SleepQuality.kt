@@ -17,7 +17,7 @@ data class NightReport(
     val fallAsleepMinutes: Int,
     /** 잠든 뒤 실제로 잔 시간(깬 구간 제외, 추정). */
     val asleepMinutes: Int,
-    /** 잠든 뒤 깬 횟수(추정). */
+    /** 잠든 뒤 깼다가 다시 잠든 횟수(추정). 아침에 깨서 측정 끝까지 깨어 있던 것은 세지 않는다. */
     val awakenings: Int,
     val deepPercent: Int,
     /** 수면의 질 점수 0~100. 측정이 너무 짧으면 null. */
@@ -29,7 +29,7 @@ data class NightReport(
  * 수면의 질 점수(추정치). 항목별 점수를 더한다.
  * - 잠잔 시간 40점: 7~9시간 만점
  * - 잠드는 데 걸린 시간 15점: 15분 이내 만점
- * - 밤중에 깬 횟수 20점: 0번 만점, 1번마다 -5
+ * - 밤중에 깬 횟수 20점: 0번 만점, 1번마다 -5 (깼다가 다시 잠든 것만. 아침에 미리 깬 것은 세지 않음)
  * - 깊은 잠 비율 25점: 40% 이상 만점
  */
 object SleepQuality {
@@ -49,7 +49,8 @@ object SleepQuality {
         val fallAsleep = if (onsetIndex == null) inBed else (onsetIndex * EPOCH_MINUTES).roundToInt()
         val awakeAfterOnset = afterOnset.count { it == SleepStage.AWAKE }
         val asleep = ((afterOnset.size - awakeAfterOnset) * EPOCH_MINUTES).roundToInt()
-        val awakenings = countRuns(afterOnset, SleepStage.AWAKE)
+        // 알람 전에 미리 깨서 누워 있던 것은 "밤중에 깬 것"이 아니라 그냥 일어난 것이라 세지 않는다(2026-12-01).
+        val awakenings = analysis.nightAwakenings.size
         val deepPercent = if (afterOnset.isEmpty()) 0 else afterOnset.count { it == SleepStage.DEEP } * 100 / afterOnset.size
 
         val parts = listOf(
@@ -60,16 +61,6 @@ object SleepQuality {
         )
         val score = if (inBed < MIN_SCORED_MINUTES) null else parts.sumOf { it.points }
         return NightReport(startMillis, endMillis, inBed, fallAsleep, asleep, awakenings, deepPercent, score, parts)
-    }
-
-    private fun countRuns(stages: List<SleepStage>, stage: SleepStage): Int {
-        var runs = 0
-        var inRun = false
-        for (s in stages) {
-            if (s == stage && !inRun) runs++
-            inRun = s == stage
-        }
-        return runs
     }
 
     private fun hm(minutes: Int) = "${minutes / 60}시간 ${minutes % 60}분"
