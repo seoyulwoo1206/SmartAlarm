@@ -29,8 +29,12 @@
   2026-10-20 에뮬레이터 확인: debug 빌드는 첫 실행 클래스 검사에 30초 넘게 걸려 알람이 2분 늦은 적 있음,
   release 빌드는 앱 종료 상태에서도 0.5초 안에 발생·1.5초 안에 울림.
 - 로그 확인: `adb logcat` (앱 태그로 필터링)
-- 백업: GitHub 비공개 저장소 https://github.com/seoyulwoo1206/SmartAlarm (2026-11-03 생성).
-  기능을 커밋한 뒤 `git push`로 올린다(로그인은 Git Credential Manager에 저장됨).
+- 백업: GitHub 저장소 https://github.com/seoyulwoo1206/SmartAlarm (2026-11-03 생성, **2026-12-21부터 공개** — 사용자 요청
+  "로그인 안 하면 404"). 기능을 커밋한 뒤 `git push`로 올린다(로그인은 Git Credential Manager에 저장됨).
+  공개 전에 커밋 37개의 작성자를 GitHub noreply(`342072953+seoyulwoo1206@users.noreply.github.com`, 이름 seoyulwoo1206)로
+  바꿔 강제 push함(코드는 그대로, 커밋 번호만 바뀜; 바꾸기 전 백업 `C:\dev\SmartAlarm-backup-20261221.bundle`).
+  이 저장소의 git user.name/user.email도 noreply로 설정함 — **실제 이메일로 커밋하지 않는다.** 비밀 값(키·비밀번호)은 넣지 않는다
+  (Spotify는 Client ID만, Client secret은 절대 넣지 않음).
 - **폰 설치용 APK는 GitHub 릴리스로**(2026-11-19 사용자 요청, USB 없이 폰 브라우저에서 내려받아 설치):
   GitHub CLI `C:\Program Files\GitHub CLI\gh.exe`(winget 설치, 사용자 계정으로 로그인됨).
   2026-11-21부터 **APK만 올리는 공개 저장소** https://github.com/seoyulwoo1206/SmartAlarm-releases 에 올린다
