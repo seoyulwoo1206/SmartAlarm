@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 지금 측정 중인 세션. null이면 측정 중이 아님.
@@ -70,6 +71,9 @@ class SleepTrackingService : Service(), SensorEventListener {
 
     /** 시작 요청이 겹쳐도(두 번 누름, 위젯+알림) 한 번만 시작하도록 메인 스레드에서 바로 세우는 표시. */
     private var started = false
+
+    /** 끝낼 때 이 번호로 stopSelf 한다: 끝내는 사이 새 시작 요청이 와 있으면 서비스가 꺼지지 않는다. */
+    private var lastStartId = 0
     private var trackingStartedAt = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -141,6 +145,7 @@ class SleepTrackingService : Service(), SensorEventListener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         when (intent?.action) {
             ACTION_START -> startTracking()
             ACTION_ALARM_OFF -> beginPostAlarmWatch()
@@ -284,6 +289,9 @@ class SleepTrackingService : Service(), SensorEventListener {
     private suspend fun checkSmartWake() = smartLock.withLock {
         // 알람을 끈 뒤 지켜보는 동안에는 다른 알람을 앞당기지 않는다(예전에도 끄면 측정이 끝나 판단하지 않았다).
         if (alarmOffAt != 0L) return@withLock
+        // 이미 울리는 중이거나 "다시 알림"을 누르고 기다리는 중이면 다른 알람을 앞당기지 않는다.
+        // (2026-12-22: 뒤척임 한 번에 구간 안의 알람들이 30초 간격으로 줄줄이 앞당겨져 예비 알람까지 다 써 버렸다)
+        if (RingingState.current.value != null || alarms.isSnoozing()) return@withLock
         val now = System.currentTimeMillis()
         // 센서가 한동안 멈췄다 돌아오면 몇 시간 전 칸이 섞일 수 있다. 최근 칸만 쓴다.
         val (latestStart, spikes) = writeLock.withLock {
@@ -335,15 +343,18 @@ class SleepTrackingService : Service(), SensorEventListener {
                 }
             }
             thread?.quitSafely()
-            wakeLock?.let { if (it.isHeld) it.release() }
-            wakeLock = null
-            sessionId = -1L
-            alarmOffAt = 0L
-            started = false
-            _state.value = null
-            SleepWidget.refresh(this@SleepTrackingService)
-            ServiceCompat.stopForeground(this@SleepTrackingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            // 시작 요청(메인 스레드)과 섞이지 않게 마무리도 메인 스레드에서 한 번에 한다.
+            withContext(Dispatchers.Main) {
+                wakeLock?.let { if (it.isHeld) it.release() }
+                wakeLock = null
+                sessionId = -1L
+                alarmOffAt = 0L
+                started = false
+                _state.value = null
+                SleepWidget.refresh(this@SleepTrackingService)
+                ServiceCompat.stopForeground(this@SleepTrackingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf(lastStartId)
+            }
         }
     }
 

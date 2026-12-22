@@ -24,6 +24,9 @@ enum class SmartWakeOutcome {
 
     /** 수면 측정을 켜지 않음. */
     NOT_TRACKING,
+
+    /** 측정을 켰지만 알람 전에 멈춤(폰이 앱을 강제로 끔, 재부팅). */
+    INTERRUPTED,
 }
 
 /**
@@ -51,6 +54,7 @@ data class SmartWakeReport(
             SmartWakeOutcome.SENSOR_GAP -> "센서 기록이 끊겨서 정시에 울렸어요"
             SmartWakeOutcome.TOO_SOON -> "측정한 지 얼마 안 돼서 정시에 울렸어요"
             SmartWakeOutcome.NOT_TRACKING -> "수면 측정을 안 켜서 정시에 울렸어요"
+            SmartWakeOutcome.INTERRUPTED -> "밤사이 측정이 멈춰서 정시에 울렸어요"
         }
 
     /** 밤별 수면 기록에 보일 설명(시각은 화면에서 따로 붙인다). */
@@ -73,6 +77,8 @@ data class SmartWakeReport(
                 "측정을 시작하고 ${SmartWake.MIN_TRACKED_MINUTES}분이 지나야 일찍 깨워요(자리 잡는 뒤척임을 빼려고요)."
             SmartWakeOutcome.NOT_TRACKING ->
                 "수면 측정을 켜야 일찍 깨울 수 있어요."
+            SmartWakeOutcome.INTERRUPTED ->
+                "밤사이 측정이 멈췄어요. 폰의 배터리 절약 기능이 앱을 끄거나 폰이 재부팅됐을 수 있어요."
         }
 }
 

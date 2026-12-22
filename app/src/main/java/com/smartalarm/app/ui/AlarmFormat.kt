@@ -2,7 +2,6 @@ package com.smartalarm.app.ui
 
 import com.smartalarm.app.alarm.RepeatDays
 import java.time.DayOfWeek
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -66,14 +65,14 @@ object AlarmFormat {
     /** "7시간 20분 뒤" 같은 남은 시간. 분 단위는 올림해서 "0분 뒤"가 나오지 않게 한다. */
     fun remaining(triggerAtMillis: Long, nowMillis: Long): String {
         val totalMinutes = ((triggerAtMillis - nowMillis + 59_999) / 60_000).coerceAtLeast(1)
-        val d = Duration.ofMinutes(totalMinutes)
-        val days = d.toDays()
-        val hours = d.toHoursPart()
-        val minutes = d.toMinutesPart()
+        // Duration.toHoursPart()는 안드로이드 12부터 있어서 그 아래 폰에서는 앱이 튕긴다. 직접 나눈다.
+        val days = totalMinutes / (24 * 60)
+        val hours = totalMinutes / 60 % 24
+        val minutes = totalMinutes % 60
         return buildString {
             if (days > 0) append("${days}일 ")
             if (hours > 0) append("${hours}시간 ")
-            if (minutes > 0 || (days == 0L && hours == 0)) append("${minutes}분 ")
+            if (minutes > 0 || (days == 0L && hours == 0L)) append("${minutes}분 ")
             append("뒤")
         }.replace("  ", " ")
     }

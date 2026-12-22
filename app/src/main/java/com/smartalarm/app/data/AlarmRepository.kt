@@ -130,6 +130,15 @@ class AlarmRepository(context: Context) {
         alarm
     }
 
+    /** 울린 알람을 찾기만 한다(기상 확인으로 한 번 더 울릴 때: 회차 처리는 처음 울릴 때 이미 했다). */
+    suspend fun find(alarmId: Long): Alarm? = dao.get(alarmId)
+
+    /** 다시 알림을 누르고 기다리는 알람이 있는지. */
+    suspend fun isSnoozing(): Boolean {
+        val now = System.currentTimeMillis()
+        return dao.getAll().any { it.enabled && (it.snoozedUntil ?: 0L) > now }
+    }
+
     /** 스마트 알람이 켜진 알람과 그 기상 시각. 다시 알림 중인 알람은 정확히 그 시각에 울려야 하므로 뺀다. */
     suspend fun smartTargets(): List<Pair<Alarm, Long>> {
         val now = ZonedDateTime.now()

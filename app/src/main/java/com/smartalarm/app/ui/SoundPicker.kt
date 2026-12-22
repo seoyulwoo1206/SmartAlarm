@@ -1,6 +1,7 @@
 package com.smartalarm.app.ui
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
@@ -32,6 +33,12 @@ import com.smartalarm.app.alarm.SpotifyRemote
 
 /** 알람 소리 하나: 종류·주소·이름(Alarm.soundType/soundUri/soundName과 같은 뜻). */
 data class SoundChoice(val type: Int, val uri: String?, val name: String?)
+
+/** 폰에 저장된 파일만 고르게 한다. 클라우드(드라이브 등)에만 있는 파일은 알람 때 인터넷이 없으면 못 읽는다. */
+private class OpenLocalDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
 
 /**
  * 알람 소리 고르기 전체 흐름(종류 고르기 → 기상 음악·폰 알람음·음악 파일·Spotify 창).
@@ -72,7 +79,7 @@ fun SoundPicker(
         )
     }
     // 내 음악 파일 고르기. 앱을 다시 켜도 읽을 수 있게 읽기 권한을 계속 유지해 둔다.
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val filePicker = rememberLauncherForActivityResult(remember { OpenLocalDocument() }) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         try {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

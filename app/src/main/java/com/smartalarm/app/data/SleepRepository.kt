@@ -89,6 +89,9 @@ class SleepRepository(context: Context) {
         dao.setMood(id, mood.code)
     }
 
+    /** 측정이 끝나지 않은 채 멈춘 기록이 [since] 뒤에 있는지(폰이 앱을 강제로 끈 경우). 측정 중이 아닐 때만 부른다. */
+    suspend fun wasInterruptedSince(since: Long): Boolean = dao.openSessions().any { it.startedAt >= since }
+
     suspend fun addWakeEvent(sessionId: Long, at: Long, targetAt: Long, windowMinutes: Int, level: Int, spikes: List<Int>) {
         if (sessionId < 0) return
         dao.insertWakeEvent(SmartWakeEvent(0, sessionId, at, targetAt, windowMinutes, level, spikes.joinToString(",")))

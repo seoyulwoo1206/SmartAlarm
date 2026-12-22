@@ -121,7 +121,8 @@ fun AlarmListScreen(
     LaunchedEffect(Unit) {
         newerRelease = UpdateChecker.onAppOpened(context)
         // 새 버전마다 한 번은 창으로 알려 준다("나중에"를 누르면 그 버전은 목록 위 안내 줄만).
-        if (newerRelease != null && UpdateChecker.shouldPrompt(context)) updating = true
+        // 측정 중에는 띄우지 않는다: 자다가 잠결에 눌러 업데이트하면 측정이 끊긴다.
+        if (newerRelease != null && SleepTrackingService.state.value == null && UpdateChecker.shouldPrompt(context)) updating = true
     }
     // 알림을 눌러 들어왔으면 "나중에"를 눌렀던 버전이어도 창을 연다.
     LaunchedEffect(showUpdate) {

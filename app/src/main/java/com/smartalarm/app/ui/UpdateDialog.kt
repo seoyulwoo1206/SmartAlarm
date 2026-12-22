@@ -28,14 +28,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.smartalarm.app.BuildConfig
+import com.smartalarm.app.tracking.SleepTrackingService
 import com.smartalarm.app.ui.theme.AppColors
 import com.smartalarm.app.update.ReleaseInfo
 import com.smartalarm.app.update.ReleaseNotes
 import com.smartalarm.app.update.UpdateChecker
 import com.smartalarm.app.update.UpdateInstaller
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private enum class Phase { INFO, NEED_PERMISSION, DOWNLOADING, INSTALLING }
@@ -53,6 +56,7 @@ fun UpdateDialog(release: ReleaseInfo, onLater: () -> Unit, onDismiss: () -> Uni
     var error by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     val installStatus by UpdateInstaller.status.collectAsState()
+    val tracking by SleepTrackingService.state.collectAsState()
 
     fun start() {
         error = null
@@ -67,7 +71,7 @@ fun UpdateDialog(release: ReleaseInfo, onLater: () -> Unit, onDismiss: () -> Uni
             try {
                 val apk = UpdateInstaller.download(context, release) { progress = it }
                 phase = Phase.INSTALLING
-                UpdateInstaller.install(context, apk)
+                withContext(Dispatchers.IO) { UpdateInstaller.install(context, apk) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -123,6 +127,14 @@ fun UpdateDialog(release: ReleaseInfo, onLater: () -> Unit, onDismiss: () -> Uni
                             fontSize = 15.sp,
                             color = AppColors.textMuted,
                         )
+                        // 설치하면 앱이 잠깐 꺼지므로 하던 측정과 스마트 알람도 끝난다(알람 자체는 다시 예약돼 정시에 울린다).
+                        if (tracking != null) {
+                            Text(
+                                "지금 수면 측정 중이에요. 업데이트하면 측정이 끊기니 일어난 뒤에 하는 게 좋아요.",
+                                fontSize = 16.sp,
+                                color = AppColors.danger,
+                            )
+                        }
                         error?.let { Text(it, fontSize = 16.sp, color = AppColors.danger) }
                     }
                     Phase.NEED_PERMISSION -> Text(
