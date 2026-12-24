@@ -8,7 +8,8 @@ import kotlin.math.min
 
 /** 움직임으로 추정한 수면 상태. 뇌파 측정이 아니므로 어디까지나 추정이다. */
 enum class SleepStage(val label: String) {
-    DEEP("깊은 잠"),
+    /** 오래 뒤척임이 없던 시간. 실제로 깊이 잤는지는 알 수 없어서 "조용한 시간"이라고 부른다. */
+    DEEP("조용한 시간"),
     LIGHT("얕은 잠"),
     AWAKE("깸"),
 }
@@ -139,6 +140,8 @@ data class NightAnalysis(
     val ambientLevel: Int,
     /** 잠든 뒤 깬 구간들(시각 순). 마지막이 [Awakening.untilEnd]면 아침에 깬 것. */
     val awakenings: List<Awakening> = emptyList(),
+    /** 잠든 뒤 폰이 흔들린 칸 수(주변 진동 포함, 폰을 쓴 칸 제외). 폰이 침대에 있었는지 보는 데 쓴다. */
+    val shakenEpochs: Int = 0,
 ) {
     /** 밤중에 깼다가 다시 잠든 것만(아침에 깬 것 제외). */
     val nightAwakenings: List<Awakening> get() = awakenings.filter { !it.untilEnd }
@@ -206,7 +209,8 @@ object SleepStages {
             depth.mapIndexed { i, d -> if (onset == null || i < onset) minOf(d, AWAKE_DEPTH / 2).toDouble() else d.toDouble() },
             sigma = 2.0,
         ).map { it.toFloat() }
-        return NightAnalysis(stages, shownDepth, own, onset, ambient, findAwakenings(stages, onset, usingPhone))
+        val shaken = if (onset == null) 0 else (onset until n).count { !usingPhone[it] && epochs[it].spikes >= SmartWake.MOVE_SPIKES }
+        return NightAnalysis(stages, shownDepth, own, onset, ambient, findAwakenings(stages, onset, usingPhone), shaken)
     }
 
     /** 잠든 뒤의 "깸" 구간들. 끝까지 이어지는 마지막 구간은 아침에 깬 것으로 표시한다. */

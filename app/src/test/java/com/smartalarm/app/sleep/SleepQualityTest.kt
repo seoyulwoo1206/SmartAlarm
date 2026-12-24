@@ -8,9 +8,11 @@ import org.junit.Test
 class SleepQualityTest {
     private val epochsPerHour = 120
 
-    /** 시간(시) 단위로 밤을 만든다. */
+    /** 시간(시) 단위로 밤을 만든다. 조용한 시간(0)에도 침대에서 자면 30분에 한 번은 살짝 뒤척인다. */
     private fun night(vararg blocks: Pair<Double, Int>): List<Int> =
-        blocks.flatMap { (hours, spikes) -> List((hours * epochsPerHour).toInt()) { spikes } }
+        blocks.flatMap { (hours, spikes) ->
+            List((hours * epochsPerHour).toInt()) { i -> if (spikes == 0 && i % 60 == 30) 6 else spikes }
+        }
 
     private fun analyze(spikes: List<Int>) =
         SleepQuality.analyze(0, spikes.size * 30_000L, spikes)
@@ -50,10 +52,12 @@ class SleepQualityTest {
 
     @Test
     fun `잠잔 시간 점수 경계값`() {
+        // 10대 권장량 8~10시간이 만점
         assertEquals(0, SleepQuality.durationPart(150).points)
-        assertEquals(20, SleepQuality.durationPart(300).points)
-        assertEquals(40, SleepQuality.durationPart(420).points)
-        assertEquals(40, SleepQuality.durationPart(540).points)
-        assertEquals(30, SleepQuality.durationPart(600).points)
+        assertEquals(16, SleepQuality.durationPart(300).points)
+        assertEquals(32, SleepQuality.durationPart(420).points)
+        assertEquals(40, SleepQuality.durationPart(480).points)
+        assertEquals(40, SleepQuality.durationPart(600).points)
+        assertEquals(30, SleepQuality.durationPart(660).points)
     }
 }

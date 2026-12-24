@@ -314,7 +314,11 @@ private fun QualityCard(report: NightReport) {
             if (score == null) {
                 Text("수면의 질", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${SleepQuality.MIN_SCORED_MINUTES / 60}시간 이상 측정해야 점수를 낼 수 있어요.",
+                    if (report.barelyMoved) {
+                        "폰이 침대에 있었는지 확인해 주세요. 밤새 움직임이 거의 없어서 점수를 내지 않았어요."
+                    } else {
+                        "${SleepQuality.MIN_SCORED_MINUTES / 60}시간 이상 측정해야 점수를 낼 수 있어요."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -423,7 +427,7 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                     } ?: summary.totalMinutes
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         StatTile("측정 시간", duration(measured), Modifier.weight(1f))
-                        StatTile("깊은 잠(추정)", "${summary.deepPercent}%", Modifier.weight(1f))
+                        StatTile("조용한 시간", "${summary.deepPercent}%", Modifier.weight(1f))
                         StatTile("뒤척임", "${summary.movementEvents}번", Modifier.weight(1f))
                     }
                 }
@@ -463,7 +467,7 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                 item {
                     Text(
                         "폰의 움직임으로 추정한 결과예요. 병원의 수면 검사처럼 뇌파를 재는 것이 아니라서 " +
-                            "실제 수면 단계와 다를 수 있어요. 뒤척임이 뜸하고 오래 조용한 구간을 \"깊은 잠\"으로, " +
+                            "실제 수면 단계와 다를 수 있어요. 뒤척임이 뜸하고 오래 조용한 구간을 \"조용한 시간\"으로, " +
                             "처음으로 15분 동안 폰을 쓰지 않고 조용해진 때를 잠든 시각으로 보았어요. " +
                             "폰이 기울지 않은 흔들림(옆 침대 진동 등)은 내 뒤척임에서 뺐어요.",
                         style = MaterialTheme.typography.bodySmall,
@@ -637,7 +641,7 @@ private fun HourlyTable(epochs: List<MovementEpoch>, own: List<Int>, stages: Lis
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row {
-            listOf("시각", "뒤척임", "깊은", "얕은", "깸").forEach {
+            listOf("시각", "뒤척임", "조용", "얕은", "깸").forEach {
                 Text(it, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
             }
         }
