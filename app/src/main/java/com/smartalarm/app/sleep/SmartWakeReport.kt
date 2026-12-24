@@ -113,14 +113,14 @@ object SmartWakeReports {
         val from = maxOf(targetAt - windowMinutes * 60_000L, trackingStartedAt + SmartWake.MIN_TRACKED_MINUTES * 60_000L)
         if (early == 0 && end - from < 60_000L) return SmartWakeReport(SmartWakeOutcome.TOO_SOON)
 
-        val ambient = MovementFilter.ambientLevel(epochs.filter { it.start >= end - AMBIENT_LOOKBACK_MS && it.start < end })
-        val inWindow = epochs.filter { it.start >= from - EPOCH_MS && it.start < end }
+        val lastHour = epochs.filter { it.start >= end - AMBIENT_LOOKBACK_MS && it.start < end }
+        val inWindow = lastHour.zip(MovementFilter.ownSpikes(lastHour)).filter { (e, _) -> e.start >= from - EPOCH_MS }
         var moves = 0
         var own = 0
-        for (e in inWindow) {
+        for ((e, ownSpikes) in inWindow) {
             val usingPhone = MovementFilter.isUsingPhone(e)
             if (usingPhone || e.spikes >= SmartWake.MOVE_SPIKES) moves++
-            if (usingPhone || MovementFilter.own(e, ambient) >= SmartWake.MOVE_SPIKES) own++
+            if (usingPhone || ownSpikes >= SmartWake.MOVE_SPIKES) own++
         }
         val outcome = when {
             early > 0 -> SmartWakeOutcome.EARLY

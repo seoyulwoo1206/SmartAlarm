@@ -32,6 +32,7 @@ import com.smartalarm.app.data.SettingsRepository
 import com.smartalarm.app.data.SleepRepository
 import com.smartalarm.app.sleep.Epoch
 import com.smartalarm.app.sleep.EpochAccumulator
+import com.smartalarm.app.sleep.LiveMovementFilter
 import com.smartalarm.app.sleep.MovementFilter
 import com.smartalarm.app.sleep.NightEpoch
 import com.smartalarm.app.sleep.PostAlarm
@@ -94,8 +95,8 @@ class SleepTrackingService : Service(), SensorEventListener {
         stopTracking()
     }
 
-    /** 주변 진동 크기를 재는 데 쓰는 최근 1시간의 칸들. */
-    private val recentEpochs = ArrayDeque<NightEpoch>()
+    /** 최근 1시간의 칸들로 주변 진동 크기를 재서 내 움직임만 가려낸다. */
+    private val movementFilter = LiveMovementFilter()
 
     /**
      * 화면 사용 감지: 잠금을 풀었거나 화면이 20초 넘게 켜져 있으면 그 칸을 "폰 쓰는 중(깨어 있음)"으로 표시.
@@ -269,14 +270,13 @@ class SleepTrackingService : Service(), SensorEventListener {
                     }
                     return@launch
                 }
-                recentEpochs.addLast(night)
-                while (recentEpochs.size > AMBIENT_EPOCHS) recentEpochs.removeFirst()
+                val filtered = movementFilter.add(night)
                 val own = if (lastRingAt >= epoch.start) {
                     0 // 알람이 울리던 칸: 그 알람 때문에 생긴 움직임이라 다른 알람을 앞당기는 근거로 쓰지 않는다
                 } else if (MovementFilter.isUsingPhone(night)) {
                     SmartWake.BIG_SPIKES // 폰을 쓰는 중 = 이미 깨어 있음
                 } else {
-                    MovementFilter.own(night, MovementFilter.ambientLevel(recentEpochs))
+                    filtered
                 }
                 recentSpikes.addLast(epoch.start to own)
                 while (recentSpikes.size > SmartWake.RECENT_EPOCHS) recentSpikes.removeFirst()
@@ -429,8 +429,6 @@ class SleepTrackingService : Service(), SensorEventListener {
         /** 끄는 걸 잊어도 이 시간 뒤에는 CPU 깨우기를 놓는다. */
         private const val MAX_TRACKING_MS = 14 * 60 * 60_000L
 
-        /** 주변 진동 크기를 잴 때 보는 최근 칸 수(1시간). */
-        private const val AMBIENT_EPOCHS = 120
         private const val SCREEN_POLL_MS = 10_000L
 
         private val _state = MutableStateFlow<TrackingInfo?>(null)

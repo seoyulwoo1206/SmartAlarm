@@ -17,6 +17,7 @@ from collections import defaultdict
 
 MOVE, BIG = 5, 20
 RECENT, LATEST = 10, 4
+AMBIENT = 120  # 주변 진동 크기를 재는 최근 칸 수(1시간)
 REQUIRED = {2: 1, 3: 2, 6: 3}  # 2026-12-01 완화 (그 전: 2/3/4)
 MIN_TRACKED_EPOCHS = 40  # 20분
 OWN_TILT, HELD_TILT, STRONG = 0.3, 15.0, 20  # STRONG 2026-12-01: 40 → 20
@@ -37,6 +38,38 @@ def new_rule(spikes, i, level=3):
     return moved and sum(points(s) for s in recent) >= REQUIRED.get(level, 3)
 
 
+def tilted(t, pk):
+    return t >= OWN_TILT or pk >= OWN_PEAK_TILT
+
+
+def ambient_level(rows):
+    ext = sorted(s for s, t, sc, pk in rows if t >= 0 and not tilted(t, pk) and s > 0 and not sc)
+    return ext[min(len(ext) - 1, int(len(ext) * 0.9))] if ext else 0
+
+
+def own_live(rows, include_self):
+    """칸마다 내 움직임. include_self=True는 2026-12-24에 고친 버그(지금 칸까지 넣고 주변 진동을 잼)."""
+    out = []
+    for i, (s, t, sc, pk) in enumerate(rows):
+        recent = rows[max(0, i - AMBIENT + 1):i + 1] if include_self else rows[max(0, i - AMBIENT):i]
+        if sc or t >= HELD_TILT:
+            out.append(BIG)
+        elif s <= 0:
+            out.append(0)
+        elif t < 0 or tilted(t, pk) or s >= max(STRONG, ambient_level(recent) * 2):
+            out.append(s)
+        else:
+            out.append(0)
+    return out
+
+
+def first_wake(spikes, window):
+    """기상 구간에서 처음 깨울 칸이 끝(기상 시각)보다 몇 분 앞인지. 안 깨우면 None."""
+    start = max(MIN_TRACKED_EPOCHS, len(spikes) - window * 2)
+    i = next((i for i in range(start, len(spikes)) if new_rule(spikes, i)), None)
+    return None if i is None else (len(spikes) - 1 - i) / 2
+
+
 def load(path):
     z = zipfile.ZipFile(path)
     read = lambda n: list(csv.DictReader(io.TextIOWrapper(z.open(n), 'utf-8')))
@@ -48,28 +81,20 @@ def load(path):
         peak = float(e.get('maxTiltDeg') or -1)
         raw[e['sessionId']].append((int(e['spikeCount']), tilt, e.get('screenOn') == '1', peak))
     # 앱과 같은 방식으로 주변 진동(기울기 없는 흔들림)을 뺀 내 움직임만 쓴다(MovementFilter).
+    # 측정 중인 앱과 똑같이, 그 순간까지의 최근 1시간만으로 주변 진동 크기를 잰다.
+    before = {}
     for sid, rows in raw.items():
-        tilted = lambda t, pk: t >= OWN_TILT or pk >= OWN_PEAK_TILT
-        ext = sorted(s for s, t, sc, pk in rows if t >= 0 and not tilted(t, pk) and s > 0 and not sc)
-        ambient = ext[min(len(ext) - 1, int(len(ext) * 0.9))] if ext else 0
-        for s, t, sc, pk in rows:
-            if sc or t >= HELD_TILT:
-                epochs[sid].append(BIG)
-            elif s <= 0:
-                epochs[sid].append(0)
-            elif t < 0 or tilted(t, pk) or s >= max(STRONG, ambient * 2):
-                epochs[sid].append(s)
-            else:
-                epochs[sid].append(0)
+        epochs[sid] = own_live(rows, include_self=False)
+        before[sid] = own_live(rows, include_self=True)
     events = read('wake_events.csv') if 'wake_events.csv' in z.namelist() else []
     settings = z.read('settings.txt').decode() if 'settings.txt' in z.namelist() else ''
-    return sessions, epochs, events, settings
+    return sessions, epochs, before, events, settings
 
 
 def main():
     path = sys.argv[1]
     window = int(sys.argv[2]) if len(sys.argv) > 2 else 30
-    sessions, epochs, events, settings = load(path)
+    sessions, epochs, before, events, settings = load(path)
     print(settings.strip())
     all_spikes = [s for v in epochs.values() for s in v]
     nz = sorted(s for s in all_spikes if s > 0)
@@ -94,6 +119,12 @@ def main():
         tail = ''.join('#' if x >= BIG else '+' if x >= MOVE else '.' if x > 0 else ' ' for x in sp[-w:])
         print(f'{s["started"]:<20}{len(sp) / 120:>5.1f}h{old_frac:>11.0%}{new_frac:>10.0%}'
               f'{early(first_old):>10}{early(first_new):>9}  |{tail}|')
+    print(f'\n주변 진동 버그(2026-12-24) 고치기 전후, 기상 구간 {window}분:')
+    print(f'{"밤":<20}{"고치기 전":>10}{"고친 뒤":>10}')
+    say = lambda m: '정시' if m is None else f'{m:.0f}분 전'
+    for s in sessions:
+        if len(epochs.get(s['id'], [])) >= 120:
+            print(f'{s["started"]:<20}{say(first_wake(before[s["id"]], window)):>10}{say(first_wake(epochs[s["id"]], window)):>10}')
     if events:
         print('\n스마트 알람 기록(정시 = 일찍 못 깨우고 정시에 울림, 이때 뒤척임은 기상 구간 전체):')
         for e in events:

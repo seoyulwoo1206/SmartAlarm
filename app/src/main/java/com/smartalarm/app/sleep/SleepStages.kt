@@ -77,13 +77,38 @@ object MovementFilter {
         else -> 0
     }
 
+    /**
+     * 칸마다 내 움직임으로 볼 뒤척임 수. 칸 하나를 판단할 때 주변 진동 크기는 **그 칸을 뺀** 나머지로 잰다.
+     * 자기 자신을 넣고 재면, 진동이 적은 밤에는 그 칸이 곧 "주변 진동 크기"가 되어 아무리 세도 2배를 못 넘는다(2026-12-24).
+     */
     fun ownSpikes(epochs: List<NightEpoch>): List<Int> {
-        val ambient = ambientLevel(epochs)
-        return epochs.map { own(it, ambient) }
+        val all = ambientLevel(epochs)
+        return epochs.mapIndexed { i, e ->
+            // 나머지로 다시 재야 결과가 달라질 수 있는 칸(기울기 없이 세게 흔들림)만 다시 잰다.
+            val alone = e.spikes >= STRONG_SPIKES && e.tiltDeg >= 0f && !tilted(e)
+            own(e, if (alone) ambientLevel(epochs.filterIndexed { j, _ -> j != i }) else all)
+        }
     }
 
     /** 폰을 쓰거나 손에 든 칸 = 확실히 깨어 있음. */
     fun isUsingPhone(e: NightEpoch): Boolean = e.screenOn || e.tiltDeg >= HELD_TILT_DEG
+}
+
+/**
+ * 측정하는 동안 최근 칸들([size]개 = 1시간)로 주변 진동 크기를 재면서, 새 칸이 내 움직임인지 가린다.
+ * 측정 서비스(SleepTrackingService)가 칸을 저장할 때마다 부른다.
+ */
+class LiveMovementFilter(private val size: Int = 120) {
+    private val recent = ArrayDeque<NightEpoch>()
+
+    /** @return 새 칸 [e]에서 내 움직임으로 볼 뒤척임 수. 주변 진동이면 0. */
+    fun add(e: NightEpoch): Int {
+        // 지금 칸을 넣기 전에 잰다. 넣고 재면 지금 칸이 자기 자신과 비교돼 200번 흔들려도 0이 된다(2026-12-24).
+        val own = MovementFilter.own(e, MovementFilter.ambientLevel(recent))
+        recent.addLast(e)
+        while (recent.size > size) recent.removeFirst()
+        return own
+    }
 }
 
 /**
@@ -147,7 +172,7 @@ object SleepStages {
     fun analyze(epochs: List<NightEpoch>): NightAnalysis {
         val n = epochs.size
         val ambient = MovementFilter.ambientLevel(epochs)
-        val own = epochs.map { MovementFilter.own(it, ambient) }
+        val own = MovementFilter.ownSpikes(epochs)
         val usingPhone = epochs.map(MovementFilter::isUsingPhone)
         if (n == 0) return NightAnalysis(emptyList(), emptyList(), own, null, ambient)
 

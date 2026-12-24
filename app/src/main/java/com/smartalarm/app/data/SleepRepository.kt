@@ -112,9 +112,9 @@ class SleepRepository(context: Context) {
         val epochs = dao.epochs(sessionId).map { it.toNightEpoch() }
         val report = SmartWakeReports.evaluate(epochs, trackingStartedAt, ringAt, targetAt, windowMinutes)
         val from = targetAt - windowMinutes * 60_000L
-        val inWindow = epochs.filter { it.start >= from && it.start < targetAt }
-        val ambient = MovementFilter.ambientLevel(epochs.filter { it.start >= targetAt - 60 * 60_000L })
-        addWakeEvent(sessionId, ringAt, targetAt, windowMinutes, level, inWindow.map { MovementFilter.own(it, ambient) })
+        val lastHour = epochs.filter { it.start >= targetAt - 60 * 60_000L }
+        val inWindow = lastHour.zip(MovementFilter.ownSpikes(lastHour)).filter { (e, _) -> e.start >= from && e.start < targetAt }
+        addWakeEvent(sessionId, ringAt, targetAt, windowMinutes, level, inWindow.map { it.second })
         return report
     }
 
