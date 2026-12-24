@@ -53,13 +53,14 @@ fun Button(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     colors: ButtonColors = ButtonDefaults.buttonColors(),
+    contentPadding: PaddingValues = FilledPadding,
     content: @Composable RowScope.() -> Unit,
 ) = M3Button(
     onClick = onClick,
     modifier = modifier.heightIn(min = MinHeight),
     enabled = enabled,
     colors = colors,
-    contentPadding = FilledPadding,
+    contentPadding = contentPadding,
 ) { BigLabel { content() } }
 
 @Composable
@@ -69,6 +70,7 @@ fun OutlinedButton(
     enabled: Boolean = true,
     colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
     border: BorderStroke? = null,
+    contentPadding: PaddingValues = FilledPadding,
     content: @Composable RowScope.() -> Unit,
 ) = M3OutlinedButton(
     onClick = onClick,
@@ -76,7 +78,7 @@ fun OutlinedButton(
     enabled = enabled,
     colors = colors,
     border = border ?: ButtonDefaults.outlinedButtonBorder(enabled),
-    contentPadding = FilledPadding,
+    contentPadding = contentPadding,
 ) { BigLabel { content() } }
 
 @Composable

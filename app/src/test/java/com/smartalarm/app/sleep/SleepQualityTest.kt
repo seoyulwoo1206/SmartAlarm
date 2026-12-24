@@ -63,6 +63,14 @@ class SleepQualityTest {
     }
 
     @Test
+    fun `한 번도 잠들지 않은 것으로 본 밤은 점수를 내지 않는다`() {
+        // 8시간 내내 5분에 한 번씩 움직임 → 15분 조용한 때가 없어 잠든 시각을 못 찾는다.
+        val spikes = List(8 * epochsPerHour) { if (it % 10 == 5) 6 else 0 }
+        assertNull(SleepStages.analyze(SleepStages.fromSpikes(spikes)).onsetIndex)
+        assertNull(analyze(spikes).score) // 예전: "깬 횟수 0번 만점"만으로 27점
+    }
+
+    @Test
     fun `항목 만점의 합은 100`() {
         assertEquals(100, analyze(night(8.0 to 0)).parts.sumOf { it.max })
     }

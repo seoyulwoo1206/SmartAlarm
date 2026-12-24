@@ -19,11 +19,13 @@ data class NightReport(
     val asleepMinutes: Int,
     /** 잠든 뒤 깼다가 다시 잠든 횟수(추정). 아침에 깨서 측정 끝까지 깨어 있던 것은 세지 않는다. */
     val awakenings: Int,
-    /** 수면의 질 점수 0~100. 측정이 너무 짧거나 폰이 침대에 없었던 것 같으면 null. */
+    /** 수면의 질 점수 0~100. 측정이 너무 짧거나, 폰이 침대에 없었던 것 같거나, 잠든 시각을 못 찾았으면 null. */
     val score: Int?,
     val parts: List<ScorePart>,
     /** 밤새 폰이 거의 흔들리지 않음 → 점수 대신 "폰이 침대에 있었는지 확인해 주세요". */
     val barelyMoved: Boolean = false,
+    /** 15분 조용한 때가 한 번도 없어서 잠든 시각을 찾지 못함 → 점수 대신 그렇게 알려 준다. */
+    val neverAsleep: Boolean = false,
 )
 
 /**
@@ -37,6 +39,7 @@ data class NightReport(
  *
  * 밤새 폰이 거의 흔들리지 않았으면([MIN_SHAKEN_PER_HOUR]) 점수를 내지 않는다. 아무도 안 잔 책상 위 폰이
  * "가만히 잘 잔 밤"으로 보여 100점이 나왔다(2026-12-24).
+ * 잠든 시각을 못 찾은 밤도 내지 않는다. "깬 횟수 0번"이 만점으로 들어가 27점이 나왔다.
  */
 object SleepQuality {
     const val MIN_SCORED_MINUTES = 3 * 60
@@ -75,8 +78,9 @@ object SleepQuality {
         val longEnough = inBed >= MIN_SCORED_MINUTES
         val hoursAfterOnset = afterOnset.size * EPOCH_MINUTES / 60
         val barelyMoved = longEnough && onsetIndex != null && analysis.shakenEpochs < hoursAfterOnset * MIN_SHAKEN_PER_HOUR
-        val score = if (!longEnough || barelyMoved) null else parts.sumOf { it.points }
-        return NightReport(startMillis, endMillis, inBed, fallAsleep, asleep, awakenings, score, parts, barelyMoved)
+        val neverAsleep = longEnough && onsetIndex == null
+        val score = if (!longEnough || barelyMoved || neverAsleep) null else parts.sumOf { it.points }
+        return NightReport(startMillis, endMillis, inBed, fallAsleep, asleep, awakenings, score, parts, barelyMoved, neverAsleep)
     }
 
     private fun hm(minutes: Int) = "${minutes / 60}시간 ${minutes % 60}분"

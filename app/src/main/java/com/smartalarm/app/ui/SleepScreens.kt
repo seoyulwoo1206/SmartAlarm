@@ -314,10 +314,10 @@ private fun QualityCard(report: NightReport) {
             if (score == null) {
                 Text("수면의 질", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (report.barelyMoved) {
-                        "폰이 침대에 있었는지 확인해 주세요. 밤새 움직임이 거의 없어서 점수를 내지 않았어요."
-                    } else {
-                        "${SleepQuality.MIN_SCORED_MINUTES / 60}시간 이상 측정해야 점수를 낼 수 있어요."
+                    when {
+                        report.barelyMoved -> "폰이 침대에 있었는지 확인해 주세요. 밤새 움직임이 거의 없어서 점수를 내지 않았어요."
+                        report.neverAsleep -> "잠든 시각을 찾지 못했어요. 15분 동안 조용한 때가 없어서 점수를 내지 않았어요."
+                        else -> "${SleepQuality.MIN_SCORED_MINUTES / 60}시간 이상 측정해야 점수를 낼 수 있어요."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -426,9 +426,9 @@ fun SleepNightScreen(repository: SleepRepository, sessionId: Long, onBack: () ->
                         (((s.endedAt ?: System.currentTimeMillis()) - s.startedAt) / 60_000).toInt()
                     } ?: summary.totalMinutes
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StatTile("측정 시간", duration(measured), Modifier.weight(1f))
+                        StatTile("측정 시간", duration(measured), Modifier.weight(1.25f))
                         StatTile("조용한 시간", "${summary.deepPercent}%", Modifier.weight(1f))
-                        StatTile("뒤척임", "${summary.movementEvents}번", Modifier.weight(1f))
+                        StatTile("뒤척임", "${summary.movementEvents}번", Modifier.weight(0.8f))
                     }
                 }
                 if (report != null) {
@@ -605,11 +605,13 @@ private fun MoodCard(mood: Mood?, onPick: (Mood) -> Unit) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("일어났을 때 기분", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // 셋이 똑같은 폭으로. 여백을 줄여야 좁은 화면에서 "피곤함"이 두 줄로 나뉘지 않는다.
+                val padding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                 Mood.entries.forEach { m ->
                     if (m == mood) {
-                        Button(onClick = { onPick(m) }) { Text(m.label) }
+                        Button(onClick = { onPick(m) }, modifier = Modifier.weight(1f), contentPadding = padding) { Text(m.label) }
                     } else {
-                        OutlinedButton(onClick = { onPick(m) }) { Text(m.label) }
+                        OutlinedButton(onClick = { onPick(m) }, modifier = Modifier.weight(1f), contentPadding = padding) { Text(m.label) }
                     }
                 }
             }
@@ -627,7 +629,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
     Card(modifier = modifier.heightIn(min = 88.dp)) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(value, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         }
     }
 }
