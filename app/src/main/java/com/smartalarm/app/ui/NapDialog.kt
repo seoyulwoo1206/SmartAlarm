@@ -52,7 +52,7 @@ fun NapDialog(onPick: (minutes: Int) -> Unit, onDismiss: () -> Unit) {
     val fallAsleep = settings.fallAsleepMinutes
     val cycle = fallAsleep + settings.cycleMinutes
     val options = listOf(
-        NapOption(20, "20분", "짧은 낮잠 · 깊은 잠에 빠지기 전에 깨워요"),
+        NapOption(20, "20분", "짧게 쉬는 낮잠"),
         NapOption(30, "30분", "조금 더 · 일어날 때 살짝 멍할 수 있어요"),
         NapOption(cycle, AlarmFormat.duration(cycle), "한 주기 · 잠드는 ${fallAsleep}분 + ${settings.cycleMinutes}분"),
     )

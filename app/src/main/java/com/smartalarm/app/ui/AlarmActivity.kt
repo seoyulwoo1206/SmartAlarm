@@ -39,11 +39,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartalarm.app.R
 import com.smartalarm.app.alarm.AlarmRingingService
 import com.smartalarm.app.alarm.RingingState
+import com.smartalarm.app.sleep.SmartWakeOutcome
+import com.smartalarm.app.sleep.SmartWakeReport
 import com.smartalarm.app.ui.theme.AppColors
 import com.smartalarm.app.ui.theme.SmartAlarmTheme
 import kotlinx.coroutines.delay
@@ -151,7 +154,7 @@ private fun AlarmScreen(
             )
             if (fromWakeCheck) {
                 Text(
-                    "다시 잠든 것 같아서 한 번 더 울려요",
+                    "답이 없어서 한 번 더 울려요",
                     style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
                     color = soft,
                     modifier = Modifier.padding(top = 8.dp),
@@ -159,10 +162,11 @@ private fun AlarmScreen(
             } else if (earlyMinutes > 0 || smartNote.isNotBlank()) {
                 // 스마트 알람이 한 일: 일찍 깨웠는지, 정시에 울렸다면 왜 그랬는지.
                 Text(
-                    if (earlyMinutes > 0) "얕은 잠 같아서 ${earlyMinutes}분 일찍 깨웠어요" else smartNote,
+                    if (earlyMinutes > 0) SmartWakeReport(SmartWakeOutcome.EARLY, earlyMinutes).alarmLine else smartNote,
                     style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
                     color = soft,
-                    modifier = Modifier.padding(top = 8.dp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp, start = 24.dp, end = 24.dp),
                 )
             }
             Spacer(Modifier.height(64.dp))

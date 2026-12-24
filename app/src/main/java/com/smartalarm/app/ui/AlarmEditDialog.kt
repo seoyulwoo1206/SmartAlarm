@@ -143,7 +143,7 @@ fun AlarmEditDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("스마트 알람", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "얕은 잠일 때 조금 일찍 깨워요",
+                            "뒤척임이 느껴지면 조금 일찍 깨워요",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -169,7 +169,7 @@ fun AlarmEditDialog(
                         }
                     }
                     Text(
-                        "수면 측정을 켜고 자야 동작해요. 측정하지 않았거나 계속 깊이 자면 " +
+                        "수면 측정을 켜고 자야 동작해요. 측정하지 않았거나 뒤척임이 없으면 " +
                             "정해진 시각에 울려요.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

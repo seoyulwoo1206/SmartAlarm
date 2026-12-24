@@ -641,7 +641,7 @@ private fun HourlyTable(epochs: List<MovementEpoch>, own: List<Int>, stages: Lis
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row {
-            listOf("시각", "뒤척임", "조용", "얕은", "깸").forEach {
+            listOf("시각", "뒤척임", "조용", "뒤척", "깸").forEach {
                 Text(it, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
             }
         }

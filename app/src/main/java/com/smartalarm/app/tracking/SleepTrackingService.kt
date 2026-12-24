@@ -311,7 +311,7 @@ class SleepTrackingService : Service(), SensorEventListener {
                 runCatching {
                     repository.addWakeEvent(sessionId, now, target, alarm.smartWindowMinutes, smartWakeLevel, spikes)
                 }.onFailure { Log.w(TAG, "스마트 알람 기록 실패", it) }
-                Log.i(TAG, "얕은 잠으로 보고 일찍 깨움: ${(target - now) / 60_000}분 전, 최근 뒤척임=$spikes")
+                Log.i(TAG, "뒤척임이 느껴져서 일찍 깨움: ${(target - now) / 60_000}분 전, 최근 뒤척임=$spikes")
                 break
             }
         }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -272,14 +273,15 @@ fun SleepChart(
         }
 
         Text(
-            "곡선이 위로 갈수록 깨어 있고, 아래로 갈수록 깊이 잔 거예요. 바닥의 짧은 선은 뒤척임이에요.",
+            "곡선이 위로 갈수록 깨어 있고, 아래로 갈수록 오래 조용했어요. 바닥의 짧은 선은 뒤척임이에요.",
             color = SleepChartColors.inkMuted,
             fontSize = 14.sp,
             modifier = Modifier.padding(top = 8.dp),
         )
-        // 범례: 색만으로 구분하지 않도록 글자와 함께
-        Row(
+        // 범례: 색만으로 구분하지 않도록 글자와 함께. 좁은 화면에서는 다음 줄로 넘긴다.
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(top = 12.dp),
         ) {
             SleepStage.entries.forEach { stage ->

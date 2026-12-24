@@ -10,7 +10,8 @@ import kotlin.math.min
 enum class SleepStage(val label: String) {
     /** 오래 뒤척임이 없던 시간. 실제로 깊이 잤는지는 알 수 없어서 "조용한 시간"이라고 부른다. */
     DEEP("조용한 시간"),
-    LIGHT("얕은 잠"),
+    /** 뒤척임이 드문드문 이어지던 시간. */
+    LIGHT("뒤척인 시간"),
     AWAKE("깸"),
 }
 

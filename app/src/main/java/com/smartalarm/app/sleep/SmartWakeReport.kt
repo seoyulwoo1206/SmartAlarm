@@ -4,7 +4,7 @@ package com.smartalarm.app.sleep
 
 /** 그날 아침 스마트 알람이 한 일. 정시에 울렸으면 왜 일찍 못 깨웠는지까지. */
 enum class SmartWakeOutcome {
-    /** 얕은 잠으로 보고 일찍 깨움. */
+    /** 뒤척임을 보고 일찍 깨움. */
     EARLY,
 
     /** 기상 구간 동안 흔들림이 없었음(깊이 잔 것으로 추정). */
@@ -31,7 +31,7 @@ enum class SmartWakeOutcome {
 
 /**
  * 스마트 알람 결과 한 건. 알람이 울리는 화면과 밤별 수면 기록에 보여 준다.
- * 움직임으로 추정한 것이므로 문구는 "~같아서", "~로 봤어요"처럼 단정하지 않는다.
+ * 문구에는 실제로 잰 것(뒤척임, 폰의 기울기)만 쓴다. 잠이 얕은지, 누구의 진동인지는 알 수 없다(2026-12-24).
  *
  * @property moves 기상 구간에서 흔들린 30초 칸 수(누구의 움직임이든).
  * @property ambientMoves 그중 주변 진동으로 보고 뺀 칸 수.
@@ -47,9 +47,9 @@ data class SmartWakeReport(
     /** 알람이 울리는 화면·알림에 보일 짧은 한 줄. */
     val alarmLine: String
         get() = when (outcome) {
-            SmartWakeOutcome.EARLY -> "얕은 잠 같아서 ${minutesEarly}분 일찍 깨웠어요"
+            SmartWakeOutcome.EARLY -> "뒤척임이 느껴져서 ${minutesEarly}분 일찍 깨웠어요"
             SmartWakeOutcome.QUIET -> "뒤척임이 없어서 정시에 울렸어요"
-            SmartWakeOutcome.AMBIENT_ONLY -> "옆 침대 진동만 느껴져서 정시에 울렸어요"
+            SmartWakeOutcome.AMBIENT_ONLY -> "폰이 기울지 않는 흔들림만 있어서 정시에 울렸어요"
             SmartWakeOutcome.NOT_ENOUGH -> "뒤척임이 적어서 정시에 울렸어요"
             SmartWakeOutcome.SENSOR_GAP -> "센서 기록이 끊겨서 정시에 울렸어요"
             SmartWakeOutcome.TOO_SOON -> "측정한 지 얼마 안 돼서 정시에 울렸어요"
@@ -61,15 +61,15 @@ data class SmartWakeReport(
     val detail: String
         get() = when (outcome) {
             SmartWakeOutcome.EARLY ->
-                "기상 구간에 뒤척임(또는 폰 사용)이 보여서 얕은 잠으로 봤어요."
+                "기상 구간에 뒤척임(또는 폰 사용)이 느껴져서 일찍 깨웠어요."
             SmartWakeOutcome.QUIET ->
                 "기상 구간 동안 뒤척임이 없어서 일찍 깨우지 않았어요."
             SmartWakeOutcome.AMBIENT_ONLY ->
-                "기상 구간에 흔들림이 ${moves}번 있었지만 폰이 기울지 않아서 모두 옆 침대 진동으로 봤어요. " +
+                "기상 구간에 흔들림이 ${moves}번 있었지만 폰이 기울지 않아서 내 뒤척임으로 세지 않았어요. " +
                     "내가 뒤척인 게 맞다면 폰을 몸 가까이(베개 옆 매트리스 위) 두어 보세요."
             SmartWakeOutcome.NOT_ENOUGH ->
                 "기상 구간에 내 뒤척임이 ${ownMoves}번 있었지만" +
-                    (if (ambientMoves > 0) "(옆 침대 진동으로 본 ${ambientMoves}번 제외)" else "") +
+                    (if (ambientMoves > 0) "(폰이 기울지 않은 흔들림 ${ambientMoves}번 제외)" else "") +
                     " 깨울 만큼은 아니었어요. 설정의 \"스마트 알람 기준\"을 예민하게 하면 더 쉽게 깨워요."
             SmartWakeOutcome.SENSOR_GAP ->
                 "기상 구간에 센서 기록이 절반 넘게 비어 있어요. 폰의 배터리 절약 기능이 측정을 멈췄을 수 있어요."

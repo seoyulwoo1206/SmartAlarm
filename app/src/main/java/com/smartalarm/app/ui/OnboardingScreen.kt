@@ -37,9 +37,9 @@ private data class GuidePage(val step: String, val title: String, val points: Li
 private val pages = listOf(
     GuidePage(
         "스마트 알람",
-        "얕은 잠일 때\n깨워 드려요",
+        "뒤척일 때\n깨워 드려요",
         listOf(
-            "정한 시각 전 15~45분 안에서, 뒤척임이 늘어나는 얕은 잠을 찾아 깨워요. 못 찾으면 정한 시각에 울려요.",
+            "정한 시각 전 15~45분 안에서, 뒤척임이 느껴지면 깨워요. 뒤척임이 없으면 정한 시각에 울려요.",
             "폰의 움직임 센서만 써요. 마이크로 녹음하지 않아서 룸메이트 소리에 영향받지 않아요.",
             "모든 기능이 무료예요.",
         ),

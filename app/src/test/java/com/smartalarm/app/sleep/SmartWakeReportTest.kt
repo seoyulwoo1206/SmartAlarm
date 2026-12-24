@@ -28,7 +28,7 @@ class SmartWakeReportTest {
         val r = SmartWakeReports.evaluate(night(mapOf(25 to (30 to 1f)), until = ringAt), start, ringAt, target, window)
         assertEquals(SmartWakeOutcome.EARLY, r.outcome)
         assertEquals(12, r.minutesEarly)
-        assertEquals("얕은 잠 같아서 12분 일찍 깨웠어요", r.alarmLine)
+        assertEquals("뒤척임이 느껴져서 12분 일찍 깨웠어요", r.alarmLine)
     }
 
     @Test
