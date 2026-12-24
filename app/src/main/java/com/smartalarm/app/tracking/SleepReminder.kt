@@ -59,7 +59,7 @@ object SleepReminder {
         scope.launch {
             runCatching {
                 val jobs = app.getSystemService(JobScheduler::class.java)
-                val next = AlarmRepository(app).nextAlarm()
+                val next = AlarmRepository(app).nextAlarm(includeRetry = false)
                 if (next == null) {
                     jobs.cancel(CHARGING_JOB_ID)
                     jobs.cancel(BEDTIME_JOB_ID)
@@ -120,7 +120,7 @@ object SleepReminder {
     internal suspend fun remindIfNeeded(context: Context, reason: ReminderReason) {
         if (!SettingsRepository(context).getQuickly().sleepReminder) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val next = AlarmRepository(context).nextAlarm()?.second
+        val next = AlarmRepository(context).nextAlarm(includeRetry = false)?.second
         val now = System.currentTimeMillis()
         val tracking = SleepTrackingService.state.value != null
         if (!shouldRemind(now, next, tracking, prefs.getLong(KEY_REMINDED_FOR, 0))) return

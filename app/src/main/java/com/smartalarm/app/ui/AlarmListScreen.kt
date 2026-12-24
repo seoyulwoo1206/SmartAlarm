@@ -389,7 +389,7 @@ private fun NapRow(nap: Alarm, is24Hour: Boolean, onCancel: () -> Unit) {
             Text(
                 run {
                     // 다시 알림 중이면 다시 울릴 시각을 보여 준다.
-                    val at = Instant.ofEpochMilli(nap.snoozedUntil ?: nap.napAtMillis ?: 0).atZone(ZoneId.systemDefault())
+                    val at = Instant.ofEpochMilli(nap.snoozedUntil ?: nap.retryAt ?: nap.napAtMillis ?: 0).atZone(ZoneId.systemDefault())
                     "${AlarmFormat.time(at.hour, at.minute, is24Hour)}에 깨워요"
                 },
                 fontSize = 24.sp,

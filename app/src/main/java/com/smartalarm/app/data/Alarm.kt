@@ -37,6 +37,21 @@ data class Alarm(
     val soundUri: String? = null,
     /** 화면에 보여 줄 소리 이름(고를 때 저장해 둔다). */
     val soundName: String? = null,
+    /**
+     * 아직 끝나지 않은 회차의 정한 시각(epoch ms). 직접 끄거나 "놓친 알람"으로 끝날 때까지 남아 있어서,
+     * 폰이 꺼져 있던 사이 지나갔는지 알 수 있다. 회차가 어떻게 흘러가는지는 [com.smartalarm.app.alarm.AlarmRound] 참고.
+     */
+    val roundAt: Long? = null,
+    /** 지금 울리고 있으면(또는 울리다 앱이 죽었으면) 울리기 시작한 시각. */
+    val ringingSince: Long? = null,
+    /** 정시에 울렸는데 아무도 안 꺼서 한 번 더 울릴 시각. */
+    val retryAt: Long? = null,
+    /** 그 "한 번 더"를 이미 썼는지(끝없이 되풀이하지 않게). */
+    @ColumnInfo(defaultValue = "0")
+    val retried: Boolean = false,
+    /** 이 회차에서 스마트 알람이 이미 일찍 울렸는지(또 앞당기지 않게). */
+    @ColumnInfo(defaultValue = "0")
+    val earlyRung: Boolean = false,
 ) {
     val isNap: Boolean get() = napAtMillis != null
 }

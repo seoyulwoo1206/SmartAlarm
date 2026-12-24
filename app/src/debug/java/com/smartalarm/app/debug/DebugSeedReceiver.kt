@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.smartalarm.app.alarm.AlarmRingingService
+import com.smartalarm.app.alarm.RingKind
 import com.smartalarm.app.data.AlarmRepository
 import com.smartalarm.app.data.AppDatabase
 import com.smartalarm.app.data.MovementEpoch
@@ -32,7 +33,7 @@ import kotlin.random.Random
 class DebugSeedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_RING_NOW) {
-            AlarmRingingService.start(context, intent.getLongExtra("alarm_id", -1), System.currentTimeMillis())
+            AlarmRingingService.start(context, intent.getLongExtra("alarm_id", -1), System.currentTimeMillis(), RingKind.LATE)
             return
         }
         if (intent.action == ACTION_SET_ALARM) {

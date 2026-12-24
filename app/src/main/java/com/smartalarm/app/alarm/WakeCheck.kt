@@ -169,7 +169,7 @@ class WakeCheckReceiver : BroadcastReceiver() {
                         // 기다리는 사이 설정에서 껐으면 울리지 않는다.
                         if (SettingsRepository(context).getQuickly().wakeCheck) {
                             Log.i(TAG, "기상 확인 답 없음 → 한 번 더 울림: id=$alarmId")
-                            AlarmRingingService.start(context, alarmId, System.currentTimeMillis(), fromWakeCheck = true)
+                            AlarmRingingService.start(context, alarmId, System.currentTimeMillis(), RingKind.WAKE_CHECK)
                         }
                     } finally {
                         pending.finish()

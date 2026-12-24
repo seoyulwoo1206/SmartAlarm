@@ -16,6 +16,9 @@ data class RingingAlarm(
     val snoozeMinutes: Int = 5,
     /** 기상 확인에 답이 없어서 한 번 더 울리는 것. 이걸 끄면 더는 확인하지 않는다(무한 반복 방지). */
     val fromWakeCheck: Boolean = false,
+    /** 왜 울리는지와 원래 정한 시각([AlarmRound]). */
+    val kind: RingKind = RingKind.ON_TIME,
+    val targetAtMillis: Long = startedAtMillis,
 )
 
 /** 지금 울리고 있는 알람. 알람 화면은 이 값이 null이 되면 스스로 닫힌다. */

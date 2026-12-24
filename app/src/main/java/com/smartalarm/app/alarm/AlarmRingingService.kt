@@ -43,6 +43,7 @@ import com.spotify.android.appremote.api.SpotifyAppRemote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -123,9 +124,26 @@ class AlarmRingingService : Service() {
     private val rampSteps: Int get() = (settings.rampSeconds * 1000L / RAMP_INTERVAL_MS).toInt()
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable {
-        Log.w(TAG, "${AUTO_STOP_MS / 60_000}분 동안 끄지 않아 자동으로 멈춤")
-        stopRinging(endSleepTracking = true)
+        Log.w(TAG, "아무도 끄지 않아 자동으로 멈춤")
+        endRinging(End.AUTO_STOP)
     }
+
+    /** 울리기를 끝내는 방법. 회차가 정말 끝나는 것은 [DISMISS]뿐이다([AlarmRound]). */
+    private enum class End { DISMISS, SNOOZE, AUTO_STOP }
+
+    /** 울리는 동안 예비 예약을 계속 1분 뒤로 미룬다. 앱이 죽으면 못 미루므로 그때 다시 울린다. */
+    private var stopAtMillis = 0L
+    private val guardTick = object : Runnable {
+        override fun run() {
+            val ringing = RingingState.current.value ?: return
+            AlarmScheduler.guard(applicationContext, ringing.alarmId, ringing.kind, ringing.targetAtMillis, stopAtMillis)
+            handler.postDelayed(this, GUARD_TICK_MS)
+        }
+    }
+
+    /** 끈 것을 저장하는 중인 수. 저장이 끝나기 전에 서비스를 끝내면 앱이 정리되면서 저장이 안 될 수 있다. */
+    private var saving = 0
+
     /** 점점 커지는 소리: 15%에서 시작해 설정한 시간 동안 최대까지. 0초면 바로 최대. */
     private fun rampVolume(step: Int): Float =
         if (rampSteps <= 0) 1f else (RAMP_START + (1f - RAMP_START) * step / rampSteps).coerceAtMost(1f)
@@ -153,21 +171,28 @@ class AlarmRingingService : Service() {
             ACTION_START -> startRinging(
                 intent.getLongExtra(EXTRA_ALARM_ID, -1L),
                 intent.getLongExtra(EXTRA_TARGET_AT, System.currentTimeMillis()),
-                intent.getBooleanExtra(EXTRA_FROM_WAKE_CHECK, false),
+                RingKind.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_KIND) } ?: RingKind.ON_TIME,
+                intent.getLongExtra(EXTRA_STOP_AT, System.currentTimeMillis() + AlarmRound.RING_MS),
+                intent.getBooleanExtra(EXTRA_REVIVED, false),
             )
-            ACTION_SNOOZE -> snooze()
+            ACTION_SNOOZE -> endRinging(End.SNOOZE)
             // 사용자가 "끄기"를 누르면 그날 밤 측정은 마무리하고, 다시 잠들지 않는지 잠깐 더 지켜본다.
-            ACTION_DISMISS -> stopRinging(endSleepTracking = true, checkAwake = true)
-            else -> stopRinging()
+            ACTION_DISMISS -> endRinging(End.DISMISS)
+            else -> finishIfIdle()
         }
-        // 시스템이 서비스를 죽였다가 다시 살릴 때 알람이 엉뚱하게 다시 울리지 않도록.
+        // 울리다 죽으면 시스템이 언제 되살릴지 알 수 없으므로, 되살리기는 예비 예약([guardTick])이 맡는다.
         return START_NOT_STICKY
     }
 
-    private fun startRinging(alarmId: Long, targetAtMillis: Long, fromWakeCheck: Boolean) {
+    /** @param revived 울리다 죽은 앱을 예비 예약이 되살린 것. 고른 소리 때문에 죽었을 수 있으니 기본 알람음으로 울린다. */
+    private fun startRinging(alarmId: Long, targetAtMillis: Long, kind: RingKind, stopAt: Long, revived: Boolean) {
+        val fromWakeCheck = kind == RingKind.WAKE_CHECK
+        val previous = RingingState.current.value
+        // 뒤로 밀린 알람은 "울리는 중"으로 저장돼 있어서, 지금 알람을 끄거나 방치할 때 함께 처리된다.
+        if (previous != null && previous.alarmId != alarmId) AlarmScheduler.cancel(this, previous.alarmId, Slot.GUARD)
         // 앞 알람이 아직 울리는 중이면 알림 번호를 바꿔 새 알림으로 올린다. 같은 번호로 고치기만 하면 안드로이드가
         // 전체 화면 알람을 다시 띄우지 않아서, 화면을 꺼 둔 경우 다음 알람이 소리만 나고 화면이 안 켜진다(2026-12-22).
-        if (RingingState.current.value != null) notificationId = NOTIFICATION_IDS.first { it != notificationId }
+        if (previous != null) notificationId = NOTIFICATION_IDS.first { it != notificationId }
         // 이미 울리는 중이면 이전 소리를 정리하고 새 알람으로 바꾼다.
         releaseSoundAndVibration()
         // 기상 확인을 기다리던 중이면 지금 울리는 것으로 충분하다.
@@ -178,7 +203,7 @@ class AlarmRingingService : Service() {
 
         val now = System.currentTimeMillis()
         // 스마트 알람이 일찍 깨운 경우 몇 분 일찍인지(반올림, 1분 미만은 정시로 본다).
-        val earlyMinutes = Math.round((targetAtMillis - now) / 60_000.0).toInt().coerceAtLeast(0)
+        val earlyMinutes = if (kind != RingKind.EARLY) 0 else Math.round((targetAtMillis - now) / 60_000.0).toInt().coerceAtLeast(0)
         RingingState.set(
             RingingAlarm(
                 alarmId,
@@ -186,6 +211,8 @@ class AlarmRingingService : Service() {
                 earlyMinutes = earlyMinutes,
                 snoozeMinutes = settings.snoozeMinutes,
                 fromWakeCheck = fromWakeCheck,
+                kind = kind,
+                targetAtMillis = targetAtMillis,
             ),
         )
         scope.launch { applySettings(alarmId) }
@@ -200,12 +227,19 @@ class AlarmRingingService : Service() {
                 0
             },
         )
-        acquireWakeLock()
+        stopAtMillis = stopAt
+        acquireWakeLock(stopAt - now)
+        handler.removeCallbacks(guardTick)
+        guardTick.run()
         startVibration()
         // 알람마다 고른 소리를 DB에서 읽는다. 보통 수십 ms면 되지만, 혹시 막히면 1.5초 뒤 기본 알람음으로.
         soundJob = scope.launch {
             // 소리를 고르다 무슨 오류가 나도(DB·설정 읽기 실패 등) 알람은 기본 알람음으로 울려야 한다.
             try {
+                if (revived) {
+                    playAlarmSound(null)
+                    return@launch
+                }
                 val alarm = withTimeoutOrNull(SOUND_LOOKUP_TIMEOUT_MS) {
                     withContext(Dispatchers.IO) { AppDatabase.get(this@AlarmRingingService).alarmDao().get(alarmId) }
                 }
@@ -219,18 +253,31 @@ class AlarmRingingService : Service() {
             }
         }
         handler.removeCallbacks(autoStop)
-        handler.postDelayed(autoStop, AUTO_STOP_MS)
+        handler.postDelayed(autoStop, (stopAt - now).coerceAtLeast(0))
         handler.removeCallbacks(escalate)
         handler.postDelayed(escalate, ESCALATE_MS)
-        Log.i(TAG, "울림 시작: id=$alarmId")
+        Log.i(TAG, "울림 시작: id=$alarmId $kind")
 
-        // 소리부터 낸 다음, 다음 회차 예약과 이름 표시를 처리한다.
-        persistScope.launch {
-            // 기상 확인으로 한 번 더 울린 것은 회차 처리를 이미 했다. 또 하면 그 사이 내일로 다시 켜 둔 알람이 꺼진다.
-            val alarm = (if (fromWakeCheck) repository.find(alarmId) else repository.onFired(alarmId, targetAtMillis))
-                ?: return@launch
+        // 소리부터 낸 다음, 울리는 중이라고 저장하고 이름을 표시한다.
+        // (UNDISPATCHED: 울림 → 끔 순서 그대로 저장소에 줄을 서게 한다. 뒤바뀌면 끈 알람이 다시 울린다)
+        persistScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // 기상 확인으로 한 번 더 울린 것은 회차가 이미 끝났다. 또 시작하면 그 사이 내일로 다시 켜 둔 알람이 꺼진다.
+            val fired = if (fromWakeCheck) {
+                repository.find(alarmId)?.let { AlarmRepository.Fired(it, stale = false) }
+            } else {
+                repository.onFired(alarmId, kind, targetAtMillis)
+            } ?: return@launch
+            if (fired.stale) {
+                Log.w(TAG, "이미 끈 회차의 늦은 신호 → 멈춤: id=$alarmId")
+                // 다른 알람이 울리던 중이었으면 멈추지 않는다(그 알람까지 조용해지므로).
+                if (previous == null) withContext(Dispatchers.Main) { stopStale(alarmId, now) }
+                return@launch
+            }
+            val alarm = fired.alarm
             // 스마트 알람인데 일찍 못 깨웠으면 왜 정시였는지 알려 준다(일찍 깨운 건 위에서 이미 표시).
-            val note = if (fromWakeCheck || earlyMinutes > 0) "" else smartNote(alarm, now, targetAtMillis)
+            // 일찍 울렸다가 정시에 다시 울리는 것, 다시 알림 등은 설명할 것이 없다.
+            val explain = kind == RingKind.ON_TIME && !revived && !alarm.earlyRung
+            val note = if (explain) smartNote(alarm, now, targetAtMillis) else ""
             if (alarm.label.isBlank() && note.isBlank()) return@launch
             val shown = RingingState.update {
                 if (it.alarmId == alarmId && it.startedAtMillis == now) it.copy(label = alarm.label, smartNote = note) else it
@@ -247,8 +294,8 @@ class AlarmRingingService : Service() {
      * 수면 측정 중이었으면 밤별 기록에도 보이도록 저장한다.
      */
     private suspend fun smartNote(alarm: Alarm, ringAt: Long, targetAt: Long): String {
-        // 다시 알림으로 울린 것과 낮잠은 스마트 알람 판단 대상이 아니다.
-        if (alarm.smartWindowMinutes <= 0 || alarm.snoozedUntil != null || alarm.isNap) return ""
+        // 낮잠은 스마트 알람 판단 대상이 아니다.
+        if (alarm.smartWindowMinutes <= 0 || alarm.isNap) return ""
         val tracking = SleepTrackingService.state.value
         if (tracking == null) {
             // 켜지 않은 것과, 켰는데 밤사이 멈춘 것을 구분한다. (잠금 해제 전이면 기록을 못 읽으니 켜지 않은 것으로)
@@ -281,42 +328,18 @@ class AlarmRingingService : Service() {
         if (loaded.rampSeconds == 0) player?.setVolume(1f, 1f)
     }
 
-    private fun snooze() {
+    /** 소리를 바로 멈추고, 어떻게 끝났는지 저장한 뒤 서비스를 끝낸다. */
+    private fun endRinging(end: End) {
         val ringing = RingingState.current.value
         if (ringing == null) {
-            stopRinging()
+            finishIfIdle()
             return
         }
-        // 소리는 바로 끄고, 저장이 끝난 뒤 서비스를 종료한다.
-        releaseSoundAndVibration()
-        val minutes = settings.snoozeMinutes
-        persistScope.launch {
-            runCatching { repository.snooze(ringing.alarmId, minutes) }.onFailure {
-                // 저장에 실패해도 다시 알림은 울려야 한다.
-                Log.e(TAG, "다시 알림 저장 실패 → 예약만 함", it)
-                AlarmScheduler.schedule(applicationContext, ringing.alarmId, System.currentTimeMillis() + minutes * 60_000L)
-            }
-            Log.i(TAG, "다시 알림: ${minutes}분 뒤 id=${ringing.alarmId}")
-            // 저장하는 사이 다른 알람이 울리기 시작했으면 그 알람은 끄지 않는다.
-            launch(Dispatchers.Main) {
-                if (RingingState.current.value?.startedAtMillis == ringing.startedAtMillis) stopRinging()
-            }
-        }
-    }
-
-    /** @param checkAwake 사용자가 직접 끈 경우: 다시 잠들지 않았는지 잠시 뒤 확인한다. */
-    private fun stopRinging(endSleepTracking: Boolean = false, checkAwake: Boolean = false) {
-        handler.removeCallbacks(autoStop)
-        releaseSoundAndVibration()
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
-        val ringing = RingingState.current.value
-        val wasRinging = ringing != null
+        silence()
         // 기상 확인으로 다시 울린 알람을 끈 것은 깨어 있다는 뜻이므로 또 확인하지 않는다.
         // 알림을 띄울 수 없으면 "일어났어요?"를 물을 수 없으니 확인하지 않는다.
         // 아침마다 딱 1번: 다시 알림 뒤에 끄더라도 이미 확인했으면 또 하지 않는다.
-        if (checkAwake &&
-            ringing != null &&
+        if (end == End.DISMISS &&
             !ringing.fromWakeCheck &&
             settings.wakeCheck &&
             WakeCheck.canAsk(this) &&
@@ -325,18 +348,77 @@ class AlarmRingingService : Service() {
             WakeCheck.schedule(this, ringing.alarmId, SleepTrackingService.state.value?.sessionId ?: -1)
         }
         RingingState.set(null)
-        if (endSleepTracking && wasRinging && SleepTrackingService.state.value != null) {
-            // 직접 "끄기"를 눌렀으면 다시 잠들지 않는지 잠깐 더 지켜보고, 아무도 안 꺼서 자동으로 멈췄으면 그냥 끝낸다.
-            if (checkAwake) SleepTrackingService.alarmDismissed(this) else SleepTrackingService.stop(this)
+        // 직접 껐으면 다시 잠들지 않는지 잠깐 더 지켜본다.
+        if (end == End.DISMISS && SleepTrackingService.state.value != null) SleepTrackingService.alarmDismissed(this)
+
+        val minutes = settings.snoozeMinutes
+        saving++
+        persistScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var waitingOnTime = false
+            runCatching {
+                when (end) {
+                    End.DISMISS -> repository.dismissed(ringing.alarmId.takeIf { !ringing.fromWakeCheck }, ringing.targetAtMillis)
+                    End.SNOOZE -> repository.snooze(ringing.alarmId, minutes)
+                    End.AUTO_STOP -> waitingOnTime = repository.autoStopped()
+                }
+            }.onFailure {
+                Log.e(TAG, "저장 실패($end)", it)
+                bookWithoutSaving(ringing, end, minutes)
+            }
+            Log.i(TAG, "울림 종료($end): id=${ringing.alarmId}")
+            withContext(Dispatchers.Main) {
+                // 저장하는 사이 다른 알람이 울리기 시작했으면 그 알람은 건드리지 않는다.
+                if (RingingState.current.value?.alarmId != ringing.alarmId) {
+                    AlarmScheduler.cancel(applicationContext, ringing.alarmId, Slot.GUARD)
+                }
+                // 아무도 안 껐으면 측정을 끝낸다. 단, 일찍 울린 것이면 정시까지는 계속 잰다.
+                if (end == End.AUTO_STOP && !waitingOnTime && SleepTrackingService.state.value != null) {
+                    SleepTrackingService.stop(applicationContext)
+                }
+                saving--
+                finishIfIdle()
+            }
         }
+    }
+
+    /** 저장에 실패해도(DB 오류) 다시 울려야 하는 것은 예약만이라도 건다. */
+    private fun bookWithoutSaving(ringing: RingingAlarm, end: End, snoozeMinutes: Int) {
+        val now = System.currentTimeMillis()
+        val again = when {
+            end == End.SNOOZE -> Reservation(Slot.AGAIN, now + snoozeMinutes * 60_000L, RingKind.SNOOZE, ringing.targetAtMillis)
+            end == End.AUTO_STOP && ringing.targetAtMillis <= now && ringing.kind != RingKind.RETRY && !ringing.fromWakeCheck ->
+                Reservation(Slot.AGAIN, now + AlarmRound.RETRY_AFTER_MS, RingKind.RETRY, ringing.targetAtMillis)
+            else -> return
+        }
+        AlarmScheduler.schedule(applicationContext, ringing.alarmId, again)
+    }
+
+    /** 이미 끈 회차의 신호가 늦게 와서 잘못 울린 것을 멈춘다. 저장된 것은 건드리지 않는다. */
+    private fun stopStale(alarmId: Long, startedAt: Long) {
+        if (RingingState.current.value?.startedAtMillis != startedAt) return
+        silence()
+        RingingState.set(null)
+        AlarmScheduler.cancel(this, alarmId, Slot.GUARD)
+        finishIfIdle()
+    }
+
+    private fun silence() {
+        handler.removeCallbacks(autoStop)
+        handler.removeCallbacks(guardTick)
+        releaseSoundAndVibration()
+    }
+
+    /** 울리는 것도 저장하는 것도 없으면 서비스를 끝낸다. */
+    private fun finishIfIdle() {
+        if (RingingState.current.value != null || saving > 0) return
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf(lastStartId)
-        Log.i(TAG, "울림 종료")
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(autoStop)
-        releaseSoundAndVibration()
+        silence()
         wakeLock?.let { if (it.isHeld) it.release() }
         RingingState.set(null)
         scope.cancel()
@@ -604,12 +686,12 @@ class AlarmRingingService : Service() {
         vibrator = null
     }
 
-    private fun acquireWakeLock() {
+    private fun acquireWakeLock(ringMs: Long) {
         // 앞 알람이 울리는 중에 다음 알람이 울리면 시간을 새로 잰다(예전 것 그대로면 울리는 도중에 풀린다).
         val previous = wakeLock
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SmartAlarm:ringing")
-            .apply { acquire(AUTO_STOP_MS + 60_000) }
+            .apply { acquire(ringMs.coerceAtLeast(0) + 60_000) }
         previous?.let { if (it.isHeld) it.release() }
     }
 
@@ -666,13 +748,15 @@ class AlarmRingingService : Service() {
         private const val ACTION_SNOOZE = "com.smartalarm.app.action.SNOOZE"
         const val EXTRA_ALARM_ID = "alarm_id"
         private const val EXTRA_TARGET_AT = "target_at"
-        private const val EXTRA_FROM_WAKE_CHECK = "from_wake_check"
+        private const val EXTRA_KIND = "kind"
+        private const val EXTRA_STOP_AT = "stop_at"
+        private const val EXTRA_REVIVED = "revived"
 
 
         /** 저장·설정 읽기에서 예상 못 한 오류가 나도 앱이 죽어 알람이 끊기지 않게, 기록만 남긴다. */
         private val keepRinging = CoroutineExceptionHandler { _, e -> Log.e(TAG, "울리는 중 오류(알람은 계속 울림)", e) }
 
-        /** 서비스가 끝나도 마저 해야 하는 저장(다음 회차 예약, 다시 알림). */
+        /** 서비스가 끝나도 마저 해야 하는 저장(회차 끝내기, 다시 알림). */
         private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + keepRinging)
 
         /** 알람 소리 설정을 읽는 데 이보다 오래 걸리면 기본 알람음으로 울린다. */
@@ -690,8 +774,8 @@ class AlarmRingingService : Service() {
         /** Spotify는 앱을 깨우고 연결하는 데 시간이 더 걸려서 조금 더 기다린다. */
         private const val SPOTIFY_CHECK_MS = 15_000L
 
-        /** 아무도 끄지 않으면 이 시간 뒤 자동으로 멈춘다. */
-        private const val AUTO_STOP_MS = 10 * 60_000L
+        /** 예비 예약([AlarmRound.GUARD_MS] = 1분 뒤)을 이 간격으로 새로 미룬다. */
+        private const val GUARD_TICK_MS = 30_000L
 
         /** 점점 커지는 소리: 15%에서 시작해 약 40초 동안 최대까지. */
         private const val RAMP_INTERVAL_MS = 2_000L
@@ -711,12 +795,25 @@ class AlarmRingingService : Service() {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        fun start(context: Context, alarmId: Long, targetAtMillis: Long, fromWakeCheck: Boolean = false) {
+        /**
+         * @param targetAtMillis 이 회차의 정한 시각.
+         * @param stopAtMillis 아무도 끄지 않으면 멈출 시각.
+         */
+        fun start(
+            context: Context,
+            alarmId: Long,
+            targetAtMillis: Long,
+            kind: RingKind,
+            stopAtMillis: Long = System.currentTimeMillis() + AlarmRound.RING_MS,
+            revived: Boolean = false,
+        ) {
             val intent = Intent(context, AlarmRingingService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_ALARM_ID, alarmId)
                 .putExtra(EXTRA_TARGET_AT, targetAtMillis)
-                .putExtra(EXTRA_FROM_WAKE_CHECK, fromWakeCheck)
+                .putExtra(EXTRA_KIND, kind.name)
+                .putExtra(EXTRA_STOP_AT, stopAtMillis)
+                .putExtra(EXTRA_REVIVED, revived)
             ContextCompat.startForegroundService(context, intent)
         }
 
