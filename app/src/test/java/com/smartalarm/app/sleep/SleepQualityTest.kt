@@ -41,7 +41,7 @@ class SleepQualityTest {
     fun `밤중에 두 번 깨면 깬 횟수 2`() {
         val r = analyze(night(3.0 to 0, 0.25 to 30, 2.0 to 0, 0.25 to 30, 2.0 to 0))
         assertEquals(2, r.awakenings)
-        assertEquals(10, r.parts.single { it.label == "밤중에 깬 횟수" }.points)
+        assertEquals(14, r.parts.single { it.label == "밤중에 깬 횟수" }.points)
     }
 
     @Test
@@ -54,10 +54,25 @@ class SleepQualityTest {
     fun `잠잔 시간 점수 경계값`() {
         // 10대 권장량 8~10시간이 만점
         assertEquals(0, SleepQuality.durationPart(150).points)
-        assertEquals(16, SleepQuality.durationPart(300).points)
-        assertEquals(32, SleepQuality.durationPart(420).points)
-        assertEquals(40, SleepQuality.durationPart(480).points)
-        assertEquals(40, SleepQuality.durationPart(600).points)
-        assertEquals(30, SleepQuality.durationPart(660).points)
+        assertEquals(21, SleepQuality.durationPart(300).points)
+        assertEquals(42, SleepQuality.durationPart(420).points)
+        assertEquals(53, SleepQuality.durationPart(480).points)
+        assertEquals(53, SleepQuality.durationPart(600).points)
+        assertEquals(40, SleepQuality.durationPart(660).points)
+        assertEquals(33, SleepQuality.durationPart(900).points)
+    }
+
+    @Test
+    fun `항목 만점의 합은 100`() {
+        assertEquals(100, analyze(night(8.0 to 0)).parts.sumOf { it.max })
+    }
+
+    @Test
+    fun `조용한 시간이 적어도 잘 잤으면 점수가 깎이지 않는다`() {
+        // 8시간 내내 7분 반에 한 번 살짝 뒤척임 → 조용한 시간은 줄지만 깬 것은 아니다.
+        val spikes = List(8 * epochsPerHour) { if (it % 15 == 7) 6 else 0 }
+        val analysis = SleepStages.analyze(SleepStages.fromSpikes(spikes))
+        assertTrue(SleepStages.summarize(analysis).deepPercent < 40)
+        assertEquals(100, SleepQuality.analyze(0, spikes.size * 30_000L, analysis).score)
     }
 }

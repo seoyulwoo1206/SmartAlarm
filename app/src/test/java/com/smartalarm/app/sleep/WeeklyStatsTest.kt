@@ -25,7 +25,7 @@ class WeeklyStatsTest {
             millis(bed.first, bed.second.hour, bed.second.minute),
             millis(wake.first, wake.second.hour, wake.second.minute),
             inBedMinutes = asleep + 15, fallAsleepMinutes = 15, asleepMinutes = asleep,
-            awakenings = 0, deepPercent = 30, score = score, parts = emptyList(),
+            awakenings = 0, score = score, parts = emptyList(),
         )
 
     @Test
